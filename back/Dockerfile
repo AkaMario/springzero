@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Backend de SpringZero: FastAPI + Postgres + Gemini + MinIO + Trino + MCP.
+# Backend de SpringZero: FastAPI + Postgres + Gemini (API OpenAI) + Trino + MCP.
 # Build rápido: caché de uv entre builds y capa de dependencias separada del
 # código. Runtime mínimo: solo el venv y el código, sin uv ni compiladores.
 
@@ -31,6 +31,7 @@ RUN groupadd --system app && useradd --system --gid app --no-create-home app
 
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
+COPY --chown=app:app sql ./sql
 COPY --chown=app:app app ./app
 
 ENV PATH="/app/.venv/bin:$PATH" \
