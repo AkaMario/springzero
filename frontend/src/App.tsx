@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { isCurrent } from './memory'
 import type { ChatResponse, Memory } from './memory'
+import { MemoryGraph } from './MemoryGraph.tsx'
+import { MessageContent } from './MessageContent'
 import { checkHealth, isDemo, memoryService } from './services'
 import './App.css'
+import './visual.css'
+import './Chat.css'
 
 type Page = 'conversacion' | 'memoria' | 'agentes'
 type Tab = 'vigentes' | 'historial'
 type IconName = 'chat' | 'memory' | 'connect' | 'arrow' | 'plus' | 'history' | 'spark' | 'shield' | 'close' | 'reset' | 'external'
-type Turn = { id: string; question: string; withMemory: ChatResponse | null; withoutMemory: ChatResponse | null; withError: string | null; withoutError: string | null }
+type Turn = { id: string; question: string; answer: ChatResponse | null; error: string | null }
 
 const icons: Record<IconName, ReactNode> = {
   chat: <><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8M8 12h5"/></>,
@@ -37,8 +41,6 @@ function displayDate(date: string) {
   return Number.isNaN(parsed.getTime()) ? 'Fecha no disponible' : new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
 }
 
-const initialSessions = () => ({ withMemory: crypto.randomUUID(), withoutMemory: crypto.randomUUID() })
-
 function App() {
   const [page, setPage] = useState<Page>('conversacion')
   const [userId, setUserId] = useState('demo')
@@ -50,17 +52,26 @@ function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [tab, setTab] = useState<Tab>('vigentes')
+  const [memoryView, setMemoryView] = useState<'panel' | 'red'>('panel')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [health, setHealth] = useState<'checking' | 'ok' | 'error'>('checking')
   const [healthError, setHealthError] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
+  const [hasConversation, setHasConversation] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
-  const sessions = useRef(initialSessions())
+  const sessionId = useRef(crypto.randomUUID())
   const generation = useRef(0)
+  const chatBody = useRef<HTMLDivElement>(null)
+  const followChat = useRef(true)
+
+  useEffect(() => {
+    const body = chatBody.current
+    if (body && followChat.current) body.scrollTop = body.scrollHeight
+  }, [turns])
 
   useEffect(() => {
     if (!checkHealth) return
@@ -114,12 +125,14 @@ function App() {
 
   function newConversation() {
     generation.current++
-    sessions.current = initialSessions()
+    sessionId.current = crypto.randomUUID()
     setTurns([])
+    setHasConversation(true)
+    followChat.current = true
     setDraft('')
     setBusy(false)
     setActionError('')
-    setNotice('Nueva conversación. La memoria se conserva.')
+    setNotice('')
   }
 
   function changeUser(event: FormEvent) {
@@ -132,12 +145,14 @@ function App() {
     setUserInput(next)
     if (next === userId) return
     generation.current++
-    sessions.current = initialSessions()
+    sessionId.current = crypto.randomUUID()
     setUserId(next)
     setMemories([])
     setSelectedId(null)
     setTab('vigentes')
     setTurns([])
+    setHasConversation(false)
+    followChat.current = true
     setDraft('')
     setBusy(false)
     setLoading(true)
@@ -150,29 +165,29 @@ function App() {
   async function send(event: FormEvent) {
     event.preventDefault()
     const question = draft.trim()
-    if (!question || busy || resetting) return
+    if (!question || !hasConversation || busy || resetting) return
     const turnId = crypto.randomUUID()
     const requestGeneration = generation.current
-    const sessionIds = sessions.current
+    const activeSession = sessionId.current
     setDraft('')
     setNotice('')
     setActionError('')
     setBusy(true)
-    setTurns((previous) => [...previous, { id: turnId, question, withMemory: null, withoutMemory: null, withError: null, withoutError: null }])
-    const [withResult, withoutResult] = await Promise.allSettled([
-      memoryService.chat({ user_id: userId, session_id: sessionIds.withMemory, message: question, memory: true }),
-      memoryService.chat({ user_id: userId, session_id: sessionIds.withoutMemory, message: question, memory: false }),
-    ])
-    if (requestGeneration !== generation.current) return
-    setTurns((previous) => previous.map((turn) => turn.id !== turnId ? turn : {
-      ...turn,
-      withMemory: withResult.status === 'fulfilled' ? withResult.value : null,
-      withoutMemory: withoutResult.status === 'fulfilled' ? withoutResult.value : null,
-      withError: withResult.status === 'rejected' ? errorText(withResult.reason) : null,
-      withoutError: withoutResult.status === 'rejected' ? errorText(withoutResult.reason) : null,
-    }))
-    setBusy(false)
-    setRefresh((value) => value + 1)
+    followChat.current = true
+    setTurns((previous) => [...previous, { id: turnId, question, answer: null, error: null }])
+    try {
+      const answer = await memoryService.chat({ user_id: userId, session_id: activeSession, message: question, memory: true })
+      if (requestGeneration !== generation.current) return
+      setTurns((previous) => previous.map((turn) => turn.id === turnId ? { ...turn, answer } : turn))
+    } catch (error) {
+      if (requestGeneration !== generation.current) return
+      setTurns((previous) => previous.map((turn) => turn.id === turnId ? { ...turn, error: errorText(error) } : turn))
+    } finally {
+      if (requestGeneration === generation.current) {
+        setBusy(false)
+        setRefresh((value) => value + 1)
+      }
+    }
   }
 
   async function resetMemory() {
@@ -183,8 +198,10 @@ function App() {
     try {
       await memoryService.reset(userId)
       generation.current++
-      sessions.current = initialSessions()
+      sessionId.current = crypto.randomUUID()
       setTurns([])
+      setHasConversation(false)
+      followChat.current = true
       setDraft('')
       setMemories([])
       setSelectedId(null)
@@ -201,16 +218,14 @@ function App() {
   return <div className="shell">
     <aside className="sidebar">
       <button className="brand" onClick={() => setPage('conversacion')} aria-label="Sprint Zero, inicio">
-        <span className="brand-mark">✳</span><span className="brand-words"><strong>sprint<span>zero</span></strong><small>MEMORY ENGINE / 01</small></span>
+        <span className="brand-mark">✳</span><span className="brand-words"><strong>sprint<span>zero</span></strong><small>Memoria para agentes</small></span>
       </button>
-      <p className="side-label">ESPACIO DE TRABAJO</p>
       <nav aria-label="Navegación principal">
         {([{ id: 'conversacion', label: 'Conversación', icon: 'chat' }, { id: 'memoria', label: 'Memoria', icon: 'memory' }, { id: 'agentes', label: 'Agentes', icon: 'connect' }] as const).map((item) =>
           <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} onClick={() => setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}><Icon name={item.icon}/>{item.label}<span className="nav-indicator"/></button>)}
       </nav>
       <div className="sidebar-bottom">
-        <div className="side-note"><Icon name="spark" size={17}/><p>Una memoria que cambia <em>contigo.</em></p><span>CONTEXT, NOT JUST DATA</span></div>
-        <form className="user-switch" onSubmit={changeUser}><label htmlFor="user-id">IDENTIFICADOR DE USUARIO</label><div className="user-entry"><input id="user-id" value={userInput} onChange={(event) => setUserInput(event.target.value)} maxLength={80} disabled={resetting}/><button type="submit" aria-label="Cambiar usuario" disabled={resetting}><Icon name="arrow" size={17}/></button></div>{userError && <p className="input-error" role="alert">{userError}</p>}<small>Sin contraseña; no uses datos sensibles.</small></form>
+        <form className="user-switch" onSubmit={changeUser}><label htmlFor="user-id">Usuario</label><div className="user-entry"><input id="user-id" value={userInput} onChange={(event) => setUserInput(event.target.value)} maxLength={80} disabled={resetting}/><button type="submit" aria-label="Cambiar usuario" disabled={resetting}><Icon name="arrow" size={17}/></button></div>{userError && <p className="input-error" role="alert">{userError}</p>}<small>Sin contraseña; no uses datos sensibles.</small></form>
       </div>
     </aside>
     <main className="main">
@@ -220,49 +235,42 @@ function App() {
         {actionError && <div className="alert error" role="alert">{actionError}<button onClick={() => setActionError('')} aria-label="Cerrar"><Icon name="close" size={16}/></button></div>}
         {notice && <div className="alert success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Cerrar"><Icon name="close" size={16}/></button></div>}
         {page === 'conversacion' && <>
-          <div className="page-intro"><div><p className="eyebrow"><span/> TU LABORATORIO DE MEMORIA</p><h1>El contexto lo <em>cambia todo.</em></h1><p>Una conversación, dos respuestas. Descubre la diferencia que hace recordar.</p></div><button className="button outline" onClick={newConversation} disabled={resetting}><Icon name="plus" size={17}/> Nueva conversación</button></div>
-          <div className="stage">
-            <section className="conversation-area" aria-label="Comparación de agentes">
-              <div className="section-line"><div><span className="section-number">01 / COMPARAR</span><h2>Una pregunta. Dos perspectivas<span>.</span></h2></div><span className="small-hint">EL MISMO MENSAJE, DOS AGENTES</span></div>
-              <div className="compare-grid">
-                <ChatColumn withMemory turns={turns} busy={busy}/>
-                <ChatColumn withMemory={false} turns={turns} busy={busy}/>
-              </div>
-              <form className="composer" onSubmit={(event) => void send(event)}><label htmlFor="message">ESCRIBE UN MENSAJE PARA AMBOS AGENTES</label><div className="composer-row"><textarea id="message" rows={2} placeholder="Por ejemplo: ¿qué sabes sobre mi proyecto?" value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={4000}/><button className="send-button" type="submit" disabled={!draft.trim() || busy || resetting} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button></div><div className="composer-bottom"><span>El modo sin memoria no debe leer ni guardar recuerdos.</span><span>{draft.length} / 4000</span></div></form>
+          <div className="page-intro conversation-intro"><div><h1>Conversa con <em>Sprint Zero.</em></h1><p>Un espacio para conversar con tu agente y mantener el contexto.</p></div>{hasConversation && <button className="button outline" onClick={newConversation} disabled={resetting}><Icon name="plus" size={17}/> Nueva conversación</button>}</div>
+          <div className="stage chat-stage">
+            <section className="agent-chat" aria-label="Conversación con Sprint Zero">
+              <div className="agent-chat-header"><span className="agent-avatar"><Icon name="spark" size={21}/></span><div><h2>Sprint Zero</h2><p>Asistente con memoria</p></div><span className="agent-chat-mode">{isDemo ? 'Demo' : 'Con memoria'}</span></div>
+              {!hasConversation ? <div className="start-chat"><span className="start-chat-icon"><Icon name="chat" size={26}/></span><h2>Inicia una conversación</h2><p>Habla con el agente y explora cómo utiliza el contexto disponible.</p><button className="button start-chat-button" onClick={newConversation} disabled={resetting}><Icon name="plus" size={18}/> Crear conversación</button></div> : <>
+                <div className="agent-chat-body" ref={chatBody} onScroll={(event) => { const body = event.currentTarget; followChat.current = body.scrollHeight - body.scrollTop - body.clientHeight < 120 }}>
+                  {turns.length === 0 ? <div className="chat-welcome"><span>✳</span><h2>¿En qué puedo ayudarte?</h2><p>Escribe un mensaje para empezar. Tu memoria se conserva entre conversaciones.</p></div> : <div className="chat-messages" role="log" aria-live="polite" aria-relevant="additions text">{turns.map((turn) => <div className="chat-turn" key={turn.id}>
+                    <div className="chat-user-message"><span>Tú</span><p>{turn.question}</p></div>
+                    <div className="chat-answer"><span className="answer-avatar" aria-hidden="true">✳</span><div className="answer-content"><strong>Sprint Zero</strong>{turn.answer ? <><MessageContent text={turn.answer.response}/>{turn.answer.warnings.map((warning, index) => <p className="chat-warning" key={index}>{warning}</p>)}</> : turn.error ? <p className="chat-error" role="alert">No se pudo obtener la respuesta: {turn.error}</p> : <div className="chat-pending" role="status"><span className="typing-dots" aria-hidden="true"><i/><i/><i/></span><span>Preparando respuesta…</span></div>}</div></div>
+                  </div>)}</div>}
+                </div>
+                <form className="chat-composer" onSubmit={(event) => void send(event)}><label htmlFor="message">Tu mensaje</label><div className="chat-input-row"><textarea id="message" rows={2} placeholder="Escribe un mensaje..." value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} maxLength={4000} disabled={resetting}/><button className="send-button" type="submit" disabled={!draft.trim() || busy || resetting} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button></div><div className="chat-composer-footer"><span>{busy ? 'Esperando respuesta del agente' : 'Enter para enviar · Shift + Enter para una nueva línea'}</span><span>{draft.length} / 4000</span></div></form>
+              </>}
             </section>
             <MemoryPanel memories={memories} current={current} history={history} loading={loading} error={memoryError} lastUpdated={lastUpdated} tab={tab} onTab={setTab} selectedId={selectedId} onSelect={setSelectedId} onOpen={() => setPage('memoria')}/>
           </div>
         </>}
         {page === 'memoria' && <>
-          <div className="page-intro"><div><p className="eyebrow"><span/> CLARIDAD SOBRE TU CONTEXTO</p><h1>La memoria tiene <em>historia.</em></h1><p>Explora lo que está vigente, lo que cambió y el mensaje de donde vino.</p></div><button className="button danger-outline" onClick={() => void resetMemory()} disabled={busy || resetting}><Icon name="reset" size={17}/>{resetting ? 'Reiniciando...' : 'Reiniciar memoria'}</button></div>
-          <div className="memory-page"><MemoryPanel memories={memories} current={current} history={history} loading={loading} error={memoryError} lastUpdated={lastUpdated} tab={tab} onTab={setTab} selectedId={selectedId} onSelect={setSelectedId}/><MemoryDetail memory={selected} all={memories} onSelect={setSelectedId} onTab={setTab}/></div>
+          <div className="page-intro"><div><h1>La memoria tiene <em>historia.</em></h1><p>Explora lo que está vigente, lo que cambió y el mensaje de donde vino.</p></div><div className="memory-actions"><div className="view-switch" role="group" aria-label="Vista de memoria"><button type="button" aria-pressed={memoryView === 'panel'} onClick={() => setMemoryView('panel')}><Icon name="memory" size={16}/> Panel</button><button type="button" aria-pressed={memoryView === 'red'} onClick={() => setMemoryView('red')}><Icon name="connect" size={16}/> Red</button></div><button className="button danger-outline" onClick={() => void resetMemory()} disabled={busy || resetting}><Icon name="reset" size={17}/>{resetting ? 'Reiniciando...' : 'Reiniciar memoria'}</button></div></div>
+          <div className={memoryView === 'panel' ? 'memory-page' : 'memory-network'}>{memoryView === 'panel' ? <MemoryPanel memories={memories} current={current} history={history} loading={loading} error={memoryError} lastUpdated={lastUpdated} tab={tab} onTab={setTab} selectedId={selectedId} onSelect={setSelectedId}/> : <MemoryGraph memories={memories} loading={loading} error={memoryError} selectedId={selectedId} onSelect={(memory) => { setTab(isCurrent(memory) ? 'vigentes' : 'historial'); setSelectedId(memory.id) }}/>}<MemoryDetail memory={selected} all={memories} onSelect={setSelectedId} onTab={setTab}/></div>
           <div className="privacy-note"><Icon name="shield" size={18}/><span>El identificador no tiene contraseña: quien conozca el mismo nombre puede compartir su memoria. Usa únicamente información ficticia, nunca contraseñas o datos sensibles.</span></div>
         </>}
         {page === 'agentes' && <section className="integration-page">
-          <div className="page-intro"><div><p className="eyebrow"><span/> MEMORIA QUE TE ACOMPAÑA</p><h1>Un contexto, <em>muchos agentes.</em></h1><p>La misma memoria puede estar disponible en las herramientas que ya utilizas.</p></div></div>
-          <div className="integration-hero"><div className="integration-art"><span>✳</span><i/><i/><i/></div><div><span className="tag pending">INTEGRACIÓN PENDIENTE DE VALIDACIÓN</span><h2>Conecta con el ecosistema.</h2><p>El plan técnico propone herramientas MCP y una API HTTP sobre el mismo núcleo de memoria. El equipo de backend debe implementar y confirmar la conexión.</p><div className="integration-steps"><div><b>01</b><span>El agente consulta la memoria vigente.</span></div><div><b>02</b><span>El usuario aporta información desde su agente.</span></div><div><b>03</b><span>La actualización queda disponible para otros agentes.</span></div></div></div></div>
-          <div className="integration-cards"><article><Icon name="connect"/><h3>MCP</h3><p>Herramientas propuestas: <code>remember</code> y <code>recall</code>. El frontend no verifica esta conexión.</p><span>PENDIENTE DE BACKEND</span></article><article><Icon name="external"/><h3>API HTTP</h3><p>Endpoints y formatos sujetos a coordinación con el equipo de backend.</p><span>{isDemo ? 'NO CONFIGURADA' : 'URL CONFIGURADA · CONTRATO PROVISIONAL'}</span></article></div>
+          <div className="page-intro"><div><h1>Un contexto, <em>muchos agentes.</em></h1><p>La misma memoria puede estar disponible en las herramientas que ya utilizas.</p></div></div>
+          <div className="integration-hero"><div><span className="tag pending">INTEGRACIÓN PENDIENTE DE VALIDACIÓN</span><h2>Conecta con el ecosistema.</h2><p>El plan técnico propone herramientas MCP y una API HTTP sobre el mismo núcleo de memoria. El equipo de backend debe implementar y confirmar la conexión.</p><div className="integration-steps"><div><b>01</b><span>El agente consulta la memoria vigente.</span></div><div><b>02</b><span>El usuario aporta información desde su agente.</span></div><div><b>03</b><span>La actualización queda disponible para otros agentes.</span></div></div></div></div>
+          <div className="integration-cards"><article><Icon name="connect"/><h3>MCP</h3><p>Herramientas propuestas: <code>remember</code> y <code>recall</code>. El frontend no verifica esta conexión.</p><span>PENDIENTE DE BACKEND</span></article><article><Icon name="external"/><h3>API HTTP</h3><p>El frontend utiliza el contrato acordado para chat y memorias. Su implementación depende del backend.</p><span>{isDemo ? 'NO CONFIGURADA' : 'URL CONFIGURADA · API NO VERIFICADA'}</span></article></div>
         </section>}
-        <footer><span>SPRINT ZERO <b>✳</b> MEMORY ENGINE</span><span>HECHO PARA RECORDAR LO QUE IMPORTA</span></footer>
+        <footer><span>Sprint Zero</span><span>Memoria para agentes</span></footer>
       </div>
     </main>
   </div>
 }
 
-function ChatColumn({ withMemory, turns, busy }: { withMemory: boolean; turns: Turn[]; busy: boolean }) {
-  return <div className={`chat-column ${withMemory ? 'with' : 'without'}`}><div className="chat-header"><span className={`chat-avatar ${withMemory ? 'accent-avatar' : ''}`}><Icon name={withMemory ? 'spark' : 'chat'} size={18}/></span><div><strong>{withMemory ? 'Con Sprint Zero' : 'Sin memoria'}</strong><small>{withMemory ? 'CONTEXTO DISPONIBLE' : 'PUNTO DE COMPARACIÓN'}</small></div><span className="chat-label">{withMemory ? '01' : '02'}</span></div>
-    <div className="chat-body">{turns.length === 0 ? <div className="chat-empty"><span className="empty-star">{withMemory ? '✳' : '○'}</span><strong>{withMemory ? 'Una conversación que continúa.' : 'Una página en blanco.'}</strong><p>{withMemory ? 'Cuando el backend esté conectado, aquí responderá el agente con contexto.' : 'Aquí aparecerá la respuesta del agente que no utiliza memoria.'}</p></div> : turns.map((turn, index) => {
-      const answer = withMemory ? turn.withMemory : turn.withoutMemory
-      const error = withMemory ? turn.withError : turn.withoutError
-      return <div className="turn" key={turn.id}><div className="user-message"><small>TÚ</small><p>{turn.question}</p></div><div className="agent-message"><small>{withMemory ? 'SPRINT ZERO' : 'SIN MEMORIA'}</small>{answer ? <><p>{answer.response}</p>{answer.warnings.map((warning, warningIndex) => <p className="turn-warning" key={warningIndex}>{warning}</p>)}</> : error ? <p className="turn-error" role="alert">No se pudo obtener esta respuesta: {error}</p> : <p>{busy && index === turns.length - 1 ? 'Esperando respuesta…' : 'Respuesta no disponible.'}</p>}</div></div>
-    })}</div>
-    <div className="chat-foot"><span className={withMemory ? 'green-dot' : 'gray-dot'}/>{isDemo ? 'SIMULACIÓN VISUAL' : withMemory ? 'CON MEMORIA' : 'SIN ACCESO A MEMORIA'}</div>
-  </div>
-}
-
 function MemoryPanel({ memories, current, history, loading, error, lastUpdated, tab, onTab, selectedId, onSelect, onOpen }: { memories: Memory[]; current: Memory[]; history: Memory[]; loading: boolean; error: string; lastUpdated: Date | null; tab: Tab; onTab: (tab: Tab) => void; selectedId: string | null; onSelect: (id: string) => void; onOpen?: () => void }) {
   const list = tab === 'vigentes' ? current : history
-  return <aside className="memory-panel"><div className="panel-heading"><div><p className="section-number">02 / CONTEXTO</p><h2>Panel de memoria<span>.</span></h2></div><span className="panel-icon"><Icon name="memory" size={20}/></span></div><p className="panel-description">Lo que sabe el agente, y cómo ha cambiado.</p><div className="memory-stats"><div><strong>{current.length.toString().padStart(2, '0')}</strong><span>VIGENTES</span></div><div><strong>{history.length.toString().padStart(2, '0')}</strong><span>EN HISTORIAL</span></div><Icon name="spark" size={18}/></div>
+  return <aside className="memory-panel"><div className="panel-heading"><div><h2>Panel de memoria<span>.</span></h2></div><span className="panel-icon"><Icon name="memory" size={20}/></span></div><p className="panel-description">Lo que sabe el agente, y cómo ha cambiado.</p><div className="memory-stats"><div><strong>{current.length.toString().padStart(2, '0')}</strong><span>Vigentes</span></div><div><strong>{history.length.toString().padStart(2, '0')}</strong><span>En historial</span></div><Icon name="spark" size={18}/></div>
     <div className="tabs" role="tablist" aria-label="Estado de memorias"><button role="tab" aria-selected={tab === 'vigentes'} onClick={() => onTab('vigentes')}>Vigentes <span>{current.length}</span></button><button role="tab" aria-selected={tab === 'historial'} onClick={() => onTab('historial')}>Historial <span>{history.length}</span></button></div>
     <div className="memory-list">{loading ? <p className="empty-list">Cargando memorias…</p> : error ? <p className="panel-error" role="alert">No se pudo actualizar la memoria: {error}{memories.length > 0 && ' Se muestran los últimos datos recibidos.'}</p> : null}
       {!loading && list.length === 0 && !error && <div className="empty-list"><Icon name={tab === 'vigentes' ? 'memory' : 'history'} size={21}/><p>{tab === 'vigentes' ? 'Aún no hay recuerdos vigentes.' : 'Todavía no hay cambios en el historial.'}</p></div>}
@@ -272,7 +280,7 @@ function MemoryPanel({ memories, current, history, loading, error, lastUpdated, 
 }
 
 function MemoryDetail({ memory, all, onSelect, onTab }: { memory: Memory | null; all: Memory[]; onSelect: (id: string) => void; onTab: (tab: Tab) => void }) {
-  if (!memory) return <div className="detail-empty"><span className="detail-symbol"><Icon name="spark" size={30}/></span><p className="section-number">CADA RECUERDO TIENE UNA HISTORIA</p><h2>El contexto detrás<br/><em>del recuerdo.</em></h2><p>Selecciona un recuerdo para ver su origen, vigencia y relación con otros.</p></div>
+  if (!memory) return <div className="detail-empty"><span className="detail-symbol"><Icon name="spark" size={30}/></span><h2>El contexto detrás<br/><em>del recuerdo.</em></h2><p>Selecciona un recuerdo para ver su origen, vigencia y relación con otros.</p></div>
   const successor = all.find((item) => item.id === memory.superseded_by)
   const predecessors = all.filter((item) => item.superseded_by === memory.id)
   function selectRelated(item: Memory) { onTab(isCurrent(item) ? 'vigentes' : 'historial'); onSelect(item.id) }

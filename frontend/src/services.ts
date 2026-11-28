@@ -4,9 +4,9 @@ const demoPrefix = 'sprint-zero-v2-demo:'
 
 function sample(): Memory[] {
   return [
-    { id: '2', text: 'El equipo trabaja en un proyecto de reciclaje.', reason: 'Información durable nueva.', valid_from: '2026-11-27T15:00:00Z', valid_to: null, source_message: { id: '2', content: 'Estamos trabajando en un proyecto de reciclaje.', created_at: '2026-11-27T15:00:00Z' }, closed_by_message: null, close_reason: null, superseded_by: null },
-    { id: '3', text: 'El presupuesto del proyecto es de 12 millones.', reason: 'Reemplaza la cifra anterior.', valid_from: '2026-11-28T15:00:00Z', valid_to: null, source_message: { id: '3', content: 'El presupuesto subió a 12 millones.', created_at: '2026-11-28T15:00:00Z' }, closed_by_message: null, close_reason: null, superseded_by: null },
-    { id: '1', text: 'El presupuesto del proyecto es de 10 millones.', reason: 'Información durable nueva.', valid_from: '2026-11-26T15:00:00Z', valid_to: '2026-11-28T15:00:00Z', source_message: { id: '1', content: 'El presupuesto es de 10 millones.', created_at: '2026-11-26T15:00:00Z' }, closed_by_message: { id: '3', content: 'El presupuesto subió a 12 millones.', created_at: '2026-11-28T15:00:00Z' }, close_reason: 'La cifra cambió.', superseded_by: '3' },
+    { id: '2', text: 'El equipo trabaja en un proyecto de reciclaje.', reason: 'Información durable nueva.', valid_from: '2026-11-27T15:00:00Z', valid_to: null, source_message: { content: 'Estamos trabajando en un proyecto de reciclaje.', created_at: '2026-11-27T15:00:00Z' }, closed_by_message: null, close_reason: null, superseded_by: null },
+    { id: '3', text: 'El presupuesto del proyecto es de 12 millones.', reason: 'Reemplaza la cifra anterior.', valid_from: '2026-11-28T15:00:00Z', valid_to: null, source_message: { content: 'El presupuesto subió a 12 millones.', created_at: '2026-11-28T15:00:00Z' }, closed_by_message: null, close_reason: null, superseded_by: null },
+    { id: '1', text: 'El presupuesto del proyecto es de 10 millones.', reason: 'Información durable nueva.', valid_from: '2026-11-26T15:00:00Z', valid_to: '2026-11-28T15:00:00Z', source_message: { content: 'El presupuesto es de 10 millones.', created_at: '2026-11-26T15:00:00Z' }, closed_by_message: { content: 'El presupuesto subió a 12 millones.', created_at: '2026-11-28T15:00:00Z' }, close_reason: 'La cifra cambió.', superseded_by: '3' },
   ]
 }
 
@@ -23,21 +23,23 @@ function parseId(value: unknown): string {
 function parseSource(value: unknown): SourceMessage | null {
   if (value === null) return null
   if (!record(value) || typeof value.content !== 'string' || typeof value.created_at !== 'string' || Number.isNaN(Date.parse(value.created_at))) {
-    throw new Error('El mensaje de origen no coincide con el contrato provisional.')
+    throw new Error('El mensaje de origen o cierre no tiene un formato válido.')
   }
-  return { id: parseId(value.id), content: value.content, created_at: value.created_at }
+  return { content: value.content, created_at: value.created_at }
 }
 
-function parseMemory(value: unknown): Memory {
+function parseMemory(value: unknown, format: 'demo' | 'api'): Memory {
   if (!record(value) || typeof value.text !== 'string' || typeof value.reason !== 'string' ||
     typeof value.valid_from !== 'string' || Number.isNaN(Date.parse(value.valid_from)) ||
     !(value.valid_to === null || (typeof value.valid_to === 'string' && !Number.isNaN(Date.parse(value.valid_to)))) ||
     !(value.close_reason === null || typeof value.close_reason === 'string')) {
-    throw new Error('La respuesta de memorias no coincide con el contrato provisional.')
+    throw new Error('La respuesta de memorias no coincide con el contrato.')
   }
+  const source = parseSource(format === 'api' ? value.source : value.source_message)
+  if (format === 'api' && source === null) throw new Error('La memoria no incluye el mensaje de origen requerido.')
   return {
     id: parseId(value.id), text: value.text, reason: value.reason, valid_from: value.valid_from, valid_to: value.valid_to,
-    source_message: parseSource(value.source_message), closed_by_message: parseSource(value.closed_by_message),
+    source_message: source, closed_by_message: parseSource(format === 'api' ? value.closed_by : value.closed_by_message),
     close_reason: value.close_reason, superseded_by: value.superseded_by === null ? null : parseId(value.superseded_by),
   }
 }
@@ -53,14 +55,14 @@ export const demoService: MemoryService = {
     }
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) throw new Error('Los datos demo guardados no tienen un formato válido.')
-    return parsed.map(parseMemory)
+    return parsed.map((memory) => parseMemory(memory, 'demo'))
   },
   async chat(request) {
     return {
       response: request.memory
         ? 'Demostración visual: no hay un agente conectado. Este mensaje no crea ni modifica recuerdos.'
         : 'Demostración visual: no hay un agente sin memoria conectado. No se generó una respuesta real.',
-      warnings: ['Las respuestas son ilustrativas y no constituyen una comparación real.'],
+      warnings: ['La respuesta es ilustrativa y no proviene de un agente real.'],
     }
   },
   async reset(userId) {
@@ -70,9 +72,10 @@ export const demoService: MemoryService = {
 
 export function createApiService(baseUrl: string): MemoryService {
   const base = baseUrl.replace(/\/+$/, '')
-  async function request(path: string, init?: RequestInit): Promise<unknown> {
+  async function request(path: string, init?: RequestInit, expectedStatus?: number): Promise<unknown> {
     const response = await fetch(`${base}${path}`, init)
     if (!response.ok) throw new Error(`El servicio respondió con error ${response.status}.`)
+    if (expectedStatus !== undefined && response.status !== expectedStatus) throw new Error(`El servicio respondió con estado ${response.status}; se esperaba ${expectedStatus}.`)
     if (response.status === 204) return null
     const content = await response.text()
     if (!content) return null
@@ -81,20 +84,20 @@ export function createApiService(baseUrl: string): MemoryService {
   return {
     async list(userId) {
       const data = await request(`/memories?user_id=${encodeURIComponent(userId)}`)
-      if (!record(data) || !Array.isArray(data.memories)) {
-        throw new Error('La respuesta de memorias no coincide con el contrato provisional.')
+      if (!Array.isArray(data)) {
+        throw new Error('La respuesta de memorias no coincide con el contrato.')
       }
-      return data.memories.map(parseMemory)
+      return data.map((memory) => parseMemory(memory, 'api'))
     },
     async chat(input) {
       const data = await request('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
-      if (!record(data) || typeof data.response !== 'string' || (data.warnings !== undefined && (!Array.isArray(data.warnings) || !data.warnings.every((warning: unknown) => typeof warning === 'string')))) {
-        throw new Error('La respuesta del chat no coincide con el contrato provisional.')
+      if (!record(data) || typeof data.reply !== 'string') {
+        throw new Error('La respuesta del chat no coincide con el contrato.')
       }
-      return { response: data.response, warnings: data.warnings === undefined ? [] : data.warnings as string[] }
+      return { response: data.reply, warnings: [] }
     },
     async reset(userId) {
-      await request(`/memories?user_id=${encodeURIComponent(userId)}`, { method: 'DELETE' })
+      await request(`/memories?user_id=${encodeURIComponent(userId)}`, { method: 'DELETE' }, 204)
     },
   }
 }

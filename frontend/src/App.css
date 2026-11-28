@@ -11,3 +11,68 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
 .health{font-size:9px;letter-spacing:.7px;color:#c4cdbd;white-space:nowrap}.health.ok{color:#cde5aa}.health.error{color:#efb0a2}.health.checking{color:#e4cd9d}
 @media(max-width:720px){.health{font-size:8px;letter-spacing:0}.top-actions{gap:8px}}
+
+/* Typography and conversation workspace */
+.brand-words strong,.side-note p,.page-intro h1,.section-line h2,.panel-heading h2,.chat-empty strong,.memory-stats strong,.detail-empty h2,.detail-card h2,.detail-field blockquote,.integration-hero h2{font-family:inherit}
+.brand-words strong{font-weight:750;letter-spacing:-1px}
+.brand-words strong span{font-style:normal;font-weight:600}
+.side-note p{font-size:15px;font-weight:550}
+.page-intro h1{font-size:clamp(30px,3vw,42px);font-weight:650;letter-spacing:-1.6px}
+.page-intro h1 em,.detail-empty h2 em{font-style:normal;font-weight:inherit}
+.page-intro>div>p:last-child{font-size:14px}
+.nav-item{font-size:13px;font-weight:550}
+.button{font-size:12px}
+.side-label,.section-number,.eyebrow,.breadcrumb,.mode{font-size:10px}
+.banner{font-size:12px}
+.user-switch label,.user-switch small,.memory-item small,.panel-foot,footer{font-size:10px}
+.conversation-intro{margin-bottom:28px}
+.stage{grid-template-columns:minmax(0,2fr) minmax(270px,.8fr);gap:24px}
+.conversation-area{display:flex;flex-direction:column;min-width:0}
+.section-line{margin-bottom:14px}
+.section-line h2,.panel-heading h2{font-size:16px;font-weight:650;letter-spacing:-.3px;margin:0}
+.section-line p{margin:5px 0 0;color:#9da99b;font-size:12px}
+.compare-grid{gap:12px}
+.chat-column,.chat-column.with{background:#1b211c;border:1px solid #343e34;border-radius:12px}
+.chat-column.with{border-color:#52644a}
+.chat-header{padding:15px 16px;gap:10px}
+.chat-avatar{width:36px;height:36px;border-radius:10px}
+.chat-header strong{font-size:13px;font-weight:650}
+.chat-header small{font-size:11px;letter-spacing:0;margin-top:3px;color:#a7b3a4}
+.chat-body{height:310px;padding:18px}
+.chat-empty{padding:10px}
+.empty-star{display:grid;place-items:center;width:42px;height:42px;margin-bottom:15px;border:1px solid #42533d;border-radius:14px;background:#273226;font-family:inherit;font-size:24px;line-height:1}
+.without .empty-star{border-color:#3a4439;background:#252b25}
+.chat-empty strong{font-size:14px;font-weight:600}
+.chat-empty p{font-size:12px;line-height:1.55;margin:7px 0 0}
+.turn{margin-bottom:22px}
+.turn small{font-size:10px;letter-spacing:.5px;font-weight:650}
+.turn p{font-size:13px;line-height:1.6}
+.user-message{background:#303a2e;border-radius:10px 10px 3px 10px;padding:12px}
+.agent-message{padding:14px 4px 0}
+.composer{border-radius:12px;margin-top:14px;padding:16px;background:#202820}
+.composer label{font-size:12px;letter-spacing:0;color:#e5ebe0}
+.composer textarea{font-size:13px}
+.composer-bottom{font-size:11px}
+.send-button{width:42px;height:42px;border-radius:9px}
+.stage .memory-panel{padding:20px}
+.stage .panel-heading .section-number,.stage .memory-stats{display:none}
+.stage .panel-description{font-size:12px;margin:8px 0 16px}
+.stage .tabs{margin-top:0}
+.tabs button{font-size:12px}
+.memory-item strong{font-size:12px}
+
+@media(max-width:1100px){
+  .stage{grid-template-columns:1fr}
+}
+@media(max-width:720px){
+  .sidebar nav{scrollbar-width:none}
+  .sidebar nav::-webkit-scrollbar{display:none}
+  .banner{font-size:11px}
+  .page-intro h1{letter-spacing:-1px}
+  .conversation-intro{gap:16px;margin-bottom:24px}
+  .conversation-area .section-line{order:0}
+  .conversation-area .composer{order:1;margin:0 0 14px}
+  .conversation-area .compare-grid{order:2}
+  .chat-body{height:210px}
+  .stage{gap:20px}
+}

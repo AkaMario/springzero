@@ -1,0 +1,103 @@
+/* Legible workspace typography and restrained surfaces */
+:root {
+  color: #edf0e9;
+  background: #141916;
+}
+
+body { font-size: 15px; }
+.shell { background: #141916; }
+.sidebar { width: 250px; padding: 28px 20px 20px; background: #19201b; border-color: #374139; }
+.main { width: calc(100% - 250px); margin-left: 250px; }
+.brand { padding: 0 4px 34px; }
+.brand-mark { width: 42px; height: 42px; border-radius: 9px; }
+.brand-words strong { font-size: 23px; }
+.brand-words small { margin-top: 3px; color: #bdc9b9; font-size: 14px; letter-spacing: 0; }
+.nav-item { min-height: 48px; font-size: 15px; font-weight: 600; }
+.nav-item.active { background: #303e30; }
+.user-switch label { color: #d3ded0; font-size: 14px; letter-spacing: 0; }
+.user-entry input { font-size: 16px; }
+.user-switch small, .input-error { color: #b7c5b5; font-size: 14px; }
+.input-error { color: #f3b4aa; }
+.topbar { min-height: 70px; height: auto; gap: 16px; padding-top: 12px; padding-bottom: 12px; }
+.breadcrumb, .breadcrumb strong, .top-user, .mode, .health { font-size: 14px; letter-spacing: 0; }
+.breadcrumb strong { font-weight: 600; }
+.banner { min-height: 42px; font-size: 14px; line-height: 1.5; }
+.workspace { max-width: 1540px; padding-top: 38px; }
+.page-intro { margin-bottom: 30px; }
+.page-intro h1 { font-size: clamp(32px, 3.2vw, 44px); font-weight: 650; letter-spacing: -1.1px; line-height: 1.15; }
+.page-intro>div>p:last-child { max-width: 700px; margin-top: 12px; color: #c1ccc0; font-size: 16px; line-height: 1.6; }
+.button, .view-switch button { min-height: 44px; font-size: 14px; }
+.button { border-radius: 8px; }
+
+.section-line h2, .panel-heading h2 { font-size: 19px; }
+.section-line p, .panel-description, .stage .panel-description { color: #bec9bc; font-size: 14px; }
+.chat-column, .chat-column.with, .memory-panel, .detail-card, .detail-empty, .graph-panel, .integration-cards article {
+  border-color: #3d4a3e;
+  background: #202a22;
+}
+.chat-column.with { border-color: #667e59; }
+.chat-header strong { font-size: 15px; }
+.chat-header small, .chat-empty p { color: #bbc9b9; font-size: 14px; }
+.chat-empty strong { font-size: 16px; }
+.chat-empty p { max-width: 260px; }
+.turn small, .composer label, .composer-bottom, .tabs button, .tabs button span { font-size: 14px; letter-spacing: 0; }
+.turn p, .composer textarea { font-size: 16px; }
+.composer textarea::placeholder { color: #b0bfad; }
+.composer-bottom { color: #b4c3b0; }
+.composer { background: #242f25; }
+.send-button { width: 46px; height: 46px; }
+.memory-stats span, .memory-item small, .panel-foot, .panel-foot button, .empty-list, .panel-error { font-size: 14px; letter-spacing: 0; }
+.memory-item strong { font-size: 15px; line-height: 1.55; }
+.memory-item small, .panel-foot { color: #b7c5b4; }
+.panel-foot { flex-wrap: wrap; row-gap: 10px; }
+.memory-list { max-height: 400px; }
+.tabs button { min-height: 44px; }
+
+.detail-empty { background: #202a22; }
+.detail-empty>p:last-child, .detail-field p, .detail-field strong, .detail-field blockquote { max-width: 650px; color: #d2ddd0; font-size: 16px; }
+.detail-field small, .detail-field>span, .related>span, .detail-id, .tag, .related button, .related p, .privacy-note { font-size: 14px; letter-spacing: 0; }
+.detail-field>span, .related>span { color: #bac9b6; }
+.privacy-note { line-height: 1.6; }
+.tag { line-height: 1.4; }
+
+.graph-heading h2 { font-size: 19px; }
+.graph-heading p, .graph-count span, .graph-legend, .node-name, .node-status, .graph-footer, .graph-message, .graph-empty p { font-size: 14px; letter-spacing: 0; }
+.graph-heading p, .graph-legend, .graph-footer { color: #c0cdbd; }
+.graph-count span, .node-status { color: #b9cbb2; }
+.node-name { line-height: 1.35; }
+.graph-empty p { color: #bdc9b9; }
+
+.integration-hero { display: block; background: #252f26; }
+.integration-hero p, .integration-cards p, .integration-steps div { color: #d0dbcd; font-size: 16px; }
+.integration-steps b, .integration-cards h3, .integration-cards article>span { font-size: 14px; letter-spacing: 0; }
+.alert, footer { font-size: 14px; letter-spacing: 0; }
+footer { color: #acbbab; }
+
+@media (max-width: 1100px) {
+  .sidebar { width: 220px; }
+  .main { width: calc(100% - 220px); margin-left: 220px; }
+}
+@media (max-width: 720px) {
+  .sidebar { position: relative; width: 100%; padding: 16px; }
+  .main { width: 100%; margin: 0; }
+  .brand { padding: 0 0 14px; }
+  .sidebar nav { display: flex; }
+  .nav-item { min-height: 44px; font-size: 14px; }
+  .user-switch { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+  .user-switch label { font-size: 14px; }
+  .user-entry { flex: 1; max-width: none; }
+  .user-switch small { display: block; flex-basis: 100%; font-size: 14px; }
+  .topbar { padding: 12px 20px; flex-wrap: wrap; }
+  .top-actions { flex-wrap: wrap; gap: 8px; }
+  .health { font-size: 14px; }
+  .banner { font-size: 14px; }
+  .workspace { padding: 28px 20px 0; }
+  .page-intro h1 { font-size: 32px; }
+  .memory-actions { gap: 8px; }
+  .detail-empty, .detail-card { min-height: 300px; }
+}
+@media (max-width: 420px) {
+  .breadcrumb>span { display: none; }
+  .composer-bottom { flex-direction: row; flex-wrap: wrap; }
+  .graph-footer { flex-wrap: wrap; }
+}
