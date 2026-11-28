@@ -17,6 +17,8 @@ services:
     volumes:
       # Postgres 18 guarda los datos en /var/lib/postgresql/18/docker
       - pgdata:/var/lib/postgresql
+      # Esquema de memoria (T-10): se carga al crear el volumen
+      - ./back/sql:/docker-entrypoint-initdb.d:ro
     shm_size: 256mb
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -119,23 +121,28 @@ services:
     image: springzero/back:dev
     restart: unless-stopped
     depends_on:
+      # Solo Postgres es crítico. Trino (analítica) se usa si está; si no, /analytics responde 503.
       postgres:
-        condition: service_healthy
-      minio-init:
-        condition: service_completed_successfully
-      trino:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-springzero}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-springzero}
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-springzero}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      MINIO_BUCKET: ${MINIO_BUCKET:-springzero}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
       TRINO_HOST: trino
       TRINO_PORT: 8080
       TRINO_USER: springzero
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
-      GOOGLE_MODEL: ${GOOGLE_MODEL:-}
+      GOOGLE_MODEL: ${GOOGLE_MODEL:-gemini-2.5-flash}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
+      MEMORY_USER_ID: ${MEMORY_USER_ID:-demo}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      # Rostros: fotos en MinIO, metadatos en Iceberg consultados con Trino
+      FACES_ENABLED: ${FACES_ENABLED:-true}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-springzero}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET:-springzero}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     ports:
       - "${APP_PORT:-8000}:8000"
 

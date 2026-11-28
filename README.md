@@ -32,6 +32,21 @@ La respuesta esperada es `{"status":"ok"}`. Puedes explorar la API en [Swagger U
 
 Para seguir los registros durante el arranque, ejecuta `docker compose --profile app logs -f`.
 
+## Pruebas del backend de Mario
+
+Desde la raíz del repositorio, con `uv` y Docker Compose instalados, ejecuta la suite de aceptación.
+
+```sh
+cd back
+TEST_POSTGRES_DOCKER=1 uv run --locked python -m pytest -q tests/test_mario.py
+```
+
+Las pruebas comprueban la plantilla de entorno (T-02), el contrato HTTP y CORS (T-01/T-11), la persistencia tras reiniciar PostgreSQL (T-10) y el listado y borrado por usuario (T-12). Para chat y el intercambio de escrituras HTTP ↔ MCP (T-13/T-14) se usa un núcleo de prueba. Otro caso arranca el servidor MCP real por `stdio`, consulta un recuerdo sembrado en PostgreSQL, reinicia la memoria por HTTP y comprueba que el mismo agente ve los cambios.
+
+Los casos de T-12 también fuerzan un fallo en mitad del borrado, coordinan lecturas y reinicios simultáneos de usuarios con identificadores parecidos y comprueban el historial con 1.000 recuerdos vigentes.
+
+La suite crea su propio proyecto de Compose con PostgreSQL, usa un puerto local disponible y elimina su volumen al terminar. Para ejecutar también las pruebas preexistentes, omite `tests/test_mario.py` del comando. Sin `TEST_POSTGRES_DOCKER=1`, pytest omite los casos que necesitan PostgreSQL.
+
 ## Detener la app
 
 Este comando detiene los servicios y conserva los volúmenes de datos.
