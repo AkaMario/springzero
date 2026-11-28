@@ -12,7 +12,14 @@ const server = await createServer({
   server: { middlewareMode: true },
 })
 const { MessageContent } = await server.ssrLoadModule('/src/MessageContent.tsx')
+const { default: App } = await server.ssrLoadModule('/src/App.tsx')
 after(() => server.close())
+
+test('conversation opens with a message field and no creation step', () => {
+  const html = renderToStaticMarkup(createElement(App))
+  assert.match(html, /<textarea[^>]*id="message"/)
+  assert.doesNotMatch(html, /Crear conversación|Inicia una conversación/)
+})
 
 test('agent replies render Markdown, line breaks and tables', () => {
   const text = '## Titulo\n\n**Importante**\n\n- Uno\n- Dos\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLinea uno\nLinea dos'

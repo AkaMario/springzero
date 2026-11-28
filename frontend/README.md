@@ -48,7 +48,7 @@ El adaptador HTTP sigue el contrato acordado en `../docs/001-spring-zero-mvp-tas
 
 Los IDs PostgreSQL son `BIGINT`: el backend debe serializarlos como cadenas decimales para evitar pérdida de precisión en JavaScript. Por compatibilidad, el frontend también acepta números enteros seguros y normaliza ambos formatos como cadenas; los números fuera del rango seguro se rechazan.
 
-El panel consulta cada dos segundos y muestra errores sin atribuirlos a una respuesta exitosa. Crear una conversación genera una sesión; nueva conversación genera otra y conserva la memoria. Los mensajes visibles solo se mantienen en la página actual, no hay una lista de chats persistidos. El reinicio solicita confirmación y solo limpia la vista tras recibir éxito. Al cambiar de usuario se descartan resultados de solicitudes anteriores.
+El panel consulta cada dos segundos y muestra errores sin atribuirlos a una respuesta exitosa. La conversación está disponible desde que se abre la página; nueva conversación genera otra sesión y conserva la memoria. Los mensajes visibles solo se mantienen en la página actual, no hay una lista de chats persistidos. El reinicio solicita confirmación y solo limpia la vista tras recibir éxito. Al cambiar de usuario se descartan resultados de solicitudes anteriores.
 
 ## Personas por foto
 

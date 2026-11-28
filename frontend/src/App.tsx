@@ -59,7 +59,6 @@ function App() {
   const [health, setHealth] = useState<'checking' | 'ok' | 'error'>('checking')
   const [healthError, setHealthError] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
-  const [hasConversation, setHasConversation] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [resetting, setResetting] = useState(false)
@@ -134,7 +133,6 @@ function App() {
     generation.current++
     sessionId.current = crypto.randomUUID()
     setTurns([])
-    setHasConversation(true)
     followChat.current = true
     setDraft('')
     setBusy(false)
@@ -159,7 +157,6 @@ function App() {
     setSelectedId(null)
     setTab('vigentes')
     setTurns([])
-    setHasConversation(false)
     followChat.current = true
     setDraft('')
     setBusy(false)
@@ -174,7 +171,7 @@ function App() {
   async function send(event: FormEvent) {
     event.preventDefault()
     const question = draft.trim()
-    if (!question || !hasConversation || busy || resetting) return
+    if (!question || busy || resetting) return
     const turnId = crypto.randomUUID()
     const requestGeneration = generation.current
     const activeSession = sessionId.current
@@ -209,7 +206,6 @@ function App() {
       generation.current++
       sessionId.current = crypto.randomUUID()
       setTurns([])
-      setHasConversation(false)
       setFaceOpen(false)
       followChat.current = true
       setDraft('')
@@ -241,28 +237,28 @@ function App() {
     <main className="main">
       <header className="topbar"><div className="breadcrumb"><span>SPRINT ZERO</span><span className="sep">/</span><strong>{page === 'conversacion' ? 'Conversación' : page === 'memoria' ? 'Memoria' : 'Agentes'}</strong></div><div className="top-actions">{!isDemo && <span className={`health ${health}`} title={healthError || 'El estado de salud no confirma que chat o memoria estén disponibles.'} role="status">{health === 'checking' ? 'VERIFICANDO API' : health === 'ok' ? 'API RESPONDE' : 'API NO DISPONIBLE'}</span>}<span className={`mode ${isDemo ? 'demo' : 'live'}`}><span/>{isDemo ? 'MODO DEMO' : 'MODO API'}</span><span className="top-user"><span>{userId.slice(0, 1).toUpperCase()}</span><strong>{userId}</strong></span></div></header>
       <div className={`banner ${isDemo ? '' : 'api-banner'}`}><Icon name={isDemo ? 'spark' : 'shield'} size={15}/><span>{isDemo ? 'Escenario ilustrativo · No hay agente ni backend conectados. Los mensajes no crean recuerdos.' : 'Modo API · La integración depende del contrato del backend. El identificador no verifica la identidad.'}</span></div>
-      <div className="workspace">
+      <div className={`workspace${page === 'conversacion' ? ' conversation-workspace' : ''}`}>
         {actionError && <div className="alert error" role="alert">{actionError}<button onClick={() => setActionError('')} aria-label="Cerrar"><Icon name="close" size={16}/></button></div>}
         {notice && <div className="alert success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Cerrar"><Icon name="close" size={16}/></button></div>}
-        {page === 'conversacion' && <>
-          <div className="page-intro conversation-intro"><div><h1>Conversa con <em>Sprint Zero.</em></h1><p>Un espacio para conversar con tu agente y mantener el contexto.</p></div>{hasConversation && <button className="button outline" onClick={newConversation} disabled={resetting}><Icon name="plus" size={17}/> Nueva conversación</button>}</div>
-          <div className="stage chat-stage">
-            <section className="agent-chat" aria-label="Conversación con Sprint Zero">
-              <div className="agent-chat-header"><span className="agent-avatar"><Icon name="spark" size={21}/></span><div><h2>Sprint Zero</h2><p>Asistente con memoria</p></div><span className="agent-chat-mode">{isDemo ? 'Demo' : 'Con memoria'}</span></div>
-              {!hasConversation ? <div className="start-chat"><span className="start-chat-icon"><Icon name="chat" size={26}/></span><h2>Inicia una conversación</h2><p>Habla con el agente y explora cómo utiliza el contexto disponible.</p><button className="button start-chat-button" onClick={newConversation} disabled={resetting}><Icon name="plus" size={18}/> Crear conversación</button></div> : <>
-                <div className="agent-chat-body" ref={chatBody} onScroll={(event) => { const body = event.currentTarget; followChat.current = body.scrollHeight - body.scrollTop - body.clientHeight < 120 }}>
-                  {turns.length === 0 ? <div className="chat-welcome"><span>✳</span><h2>¿En qué puedo ayudarte?</h2><p>Escribe un mensaje o busca una persona por foto. Tu memoria se conserva entre conversaciones.</p></div> : <div className="chat-messages" role="log" aria-live="polite" aria-relevant="additions text">{turns.map((turn) => <div className="chat-turn" key={turn.id}>
-                    <div className="chat-user-message"><span>Tú</span><p>{turn.question}</p></div>
-                    <div className="chat-answer"><span className="answer-avatar" aria-hidden="true">✳</span><div className="answer-content"><strong>Sprint Zero</strong>{turn.answer ? <><MessageContent text={turn.answer.response}/>{turn.answer.warnings.map((warning, index) => <p className="chat-warning" key={index}>{warning}</p>)}</> : turn.error ? <p className="chat-error" role="alert">No se pudo obtener la respuesta: {turn.error}</p> : <div className="chat-pending" role="status"><span className="typing-dots" aria-hidden="true"><i/><i/><i/></span><span>Preparando respuesta…</span></div>}</div></div>
-                  </div>)}</div>}
-                </div>
-                {faceOpen && <FaceAttachment userId={userId} onClose={() => setFaceOpen(false)}/>}
-                <form className="chat-composer" onSubmit={(event) => void send(event)}><label htmlFor="message">Tu mensaje</label><div className="chat-input-row"><textarea id="message" rows={2} placeholder="Escribe un mensaje..." value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} maxLength={4000} disabled={resetting}/><button className="send-button" type="submit" disabled={!draft.trim() || busy || resetting} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button></div><button className="face-trigger" type="button" onClick={() => setFaceOpen((open) => !open)} disabled={resetting} aria-expanded={faceOpen}><Icon name="camera" size={17}/> Buscar persona por foto</button><div className="chat-composer-footer"><span>{busy ? 'Esperando respuesta del agente' : 'Enter para enviar · Shift + Enter para una nueva línea'}</span><span>{draft.length} / 4000</span></div></form>
-              </>}
-            </section>
-            <MemoryPanel memories={memories} current={current} history={history} loading={loading} error={memoryError} lastUpdated={lastUpdated} tab={tab} onTab={setTab} selectedId={selectedId} onSelect={setSelectedId} onOpen={() => setPage('memoria')}/>
-          </div>
-        </>}
+        {page === 'conversacion' && <section className={`agent-chat ${turns.length === 0 ? 'is-empty' : 'has-messages'}`} aria-label="Conversación con Sprint Zero">
+          {turns.length > 0 && <div className="conversation-toolbar"><button className="button outline" onClick={newConversation} disabled={resetting}><Icon name="plus" size={17}/> Nueva conversación</button></div>}
+          {turns.length === 0 ? <div className="chat-welcome"><h1>¿Qué tienes en mente?</h1><p>Conversa con Sprint Zero. Tu memoria te acompaña.</p></div> : <div className="agent-chat-body" ref={chatBody} onScroll={(event) => { const body = event.currentTarget; followChat.current = body.scrollHeight - body.scrollTop - body.clientHeight < 120 }}>
+            <div className="chat-messages" role="log" aria-live="polite" aria-relevant="additions text">{turns.map((turn) => <div className="chat-turn" key={turn.id}>
+              <div className="chat-user-message"><span>Tú</span><p>{turn.question}</p></div>
+              <div className="chat-answer"><span className="answer-avatar" aria-hidden="true">✳</span><div className="answer-content"><strong>Sprint Zero</strong>{turn.answer ? <><MessageContent text={turn.answer.response}/>{turn.answer.warnings.map((warning, index) => <p className="chat-warning" key={index}>{warning}</p>)}</> : turn.error ? <p className="chat-error" role="alert">No se pudo obtener la respuesta: {turn.error}</p> : <div className="chat-pending" role="status"><span className="typing-dots" aria-hidden="true"><i/><i/><i/></span><span>Preparando respuesta…</span></div>}</div></div>
+            </div>)}</div>
+          </div>}
+          {faceOpen && <FaceAttachment userId={userId} onClose={() => setFaceOpen(false)}/>}
+          <form className="chat-composer" onSubmit={(event) => void send(event)}>
+            <label htmlFor="message" className="chat-input-label">Tu mensaje</label>
+            <div className="chat-input-row">
+              <button className="face-trigger" type="button" onClick={() => setFaceOpen((open) => !open)} disabled={resetting} aria-expanded={faceOpen} aria-label="Buscar persona por foto" title="Buscar persona por foto"><Icon name="camera" size={20}/></button>
+              <textarea id="message" rows={1} placeholder="Escribe un mensaje..." value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} maxLength={4000} disabled={resetting}/>
+              <button className="send-button" type="submit" disabled={!draft.trim() || busy || resetting} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button>
+            </div>
+            <div className="chat-composer-footer"><span>{busy ? 'Esperando respuesta del agente' : 'Enter para enviar · Shift + Enter para una nueva línea'}</span><span>{draft.length} / 4000</span></div>
+          </form>
+        </section>}
         {page === 'memoria' && <>
           <div className="page-intro"><div><h1>La memoria tiene <em>historia.</em></h1><p>Explora lo que está vigente, lo que cambió y el mensaje de donde vino.</p></div><div className="memory-actions"><div className="view-switch" role="group" aria-label="Vista de memoria"><button type="button" aria-pressed={memoryView === 'panel'} onClick={() => setMemoryView('panel')}><Icon name="memory" size={16}/> Panel</button><button type="button" aria-pressed={memoryView === 'red'} onClick={() => setMemoryView('red')}><Icon name="connect" size={16}/> Red</button></div><button className="button danger-outline" onClick={() => void resetMemory()} disabled={busy || resetting}><Icon name="reset" size={17}/>{resetting ? 'Reiniciando...' : 'Reiniciar memoria'}</button></div></div>
           <div className={memoryView === 'panel' ? 'memory-page' : 'memory-network'}>{memoryView === 'panel' ? <MemoryPanel memories={memories} current={current} history={history} loading={loading} error={memoryError} lastUpdated={lastUpdated} tab={tab} onTab={setTab} selectedId={selectedId} onSelect={setSelectedId}/> : <MemoryGraph memories={memories} loading={loading} error={memoryError} selectedId={selectedId} onSelect={(memory) => { setTab(isCurrent(memory) ? 'vigentes' : 'historial'); setSelectedId(memory.id) }}/>}<MemoryDetail memory={selected} all={memories} onSelect={setSelectedId} onTab={setTab}/></div>
@@ -273,7 +269,7 @@ function App() {
           <div className="integration-hero"><div><span className="tag pending">INTEGRACIÓN PENDIENTE DE VALIDACIÓN</span><h2>Conecta con el ecosistema.</h2><p>El plan técnico propone herramientas MCP y una API HTTP sobre el mismo núcleo de memoria. El equipo de backend debe implementar y confirmar la conexión.</p><div className="integration-steps"><div><b>01</b><span>El agente consulta la memoria vigente.</span></div><div><b>02</b><span>El usuario aporta información desde su agente.</span></div><div><b>03</b><span>La actualización queda disponible para otros agentes.</span></div></div></div></div>
           <div className="integration-cards"><article><Icon name="connect"/><h3>MCP</h3><p>Herramientas propuestas: <code>remember</code> y <code>recall</code>. El frontend no verifica esta conexión.</p><span>PENDIENTE DE BACKEND</span></article><article><Icon name="external"/><h3>API HTTP</h3><p>El frontend utiliza el contrato acordado para chat y memorias. Su implementación depende del backend.</p><span>{isDemo ? 'NO CONFIGURADA' : 'URL CONFIGURADA · API NO VERIFICADA'}</span></article></div>
         </section>}
-        <footer><span>Sprint Zero</span><span>Memoria para agentes</span></footer>
+        {page !== 'conversacion' && <footer><span>Sprint Zero</span><span>Memoria para agentes</span></footer>}
       </div>
     </main>
   </div>
