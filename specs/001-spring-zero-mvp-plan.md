@@ -12,9 +12,9 @@ No existe un archivo de constitución en el repositorio. Este plan toma como tal
 | Las 13 reglas de negocio | PRODUCTO.md | Matriz de cobertura (§6) |
 | Resultados reproducibles y verificables por los jueces | Reglamento §9.2 | Evidencia generada por un script, no a mano (§5, D-11) |
 | El repositorio público contiene todo el código | Reglamento §6.2 | La web se copia a `web/` antes de entregar |
-| Demostración alternativa ante fallos | Reglamento §10.2.4 | Todo corre en local; modelo de respaldo por configuración (D-10) |
+| Demostración alternativa ante fallos | Reglamento §10.2.4 | Base y modelo intercambiables por configuración: PostgreSQL local y modelo local como respaldo (D-3, D-10) |
 | Declarar componentes de terceros | Reglamento §6.1.7 | Lista en el README |
-| Lo mínimo que funcione | Equipo | Cinco módulos, dos tablas, cero infraestructura |
+| Lo mínimo que funcione | Equipo | Cinco módulos, dos tablas, un solo servicio externo (la base) |
 
 ## 2. Estructura de carpetas y módulos
 
@@ -51,30 +51,35 @@ Dos tablas. Un recuerdo nunca se edita: se crea y, si deja de ser cierto, se cie
 
 ```sql
 CREATE TABLE messages (
-  id         INTEGER PRIMARY KEY,
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id    TEXT NOT NULL,
   session_id TEXT NOT NULL,
   role       TEXT NOT NULL CHECK (role IN ('user','assistant')),
   content    TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE memories (
-  id                   INTEGER PRIMARY KEY,
+  id                   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id              TEXT NOT NULL,
   text                 TEXT NOT NULL,            -- afirmación autocontenida
   keywords             TEXT NOT NULL DEFAULT '', -- sinónimos para la búsqueda
   reason               TEXT NOT NULL,            -- por qué se creó
-  source_message_id    INTEGER NOT NULL REFERENCES messages(id),
-  valid_from           TEXT NOT NULL DEFAULT (datetime('now')),
-  valid_to             TEXT,                     -- NULL = vigente
-  closed_by_message_id INTEGER REFERENCES messages(id),
+  source_message_id    BIGINT NOT NULL REFERENCES messages(id),
+  valid_from           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  valid_to             TIMESTAMPTZ,              -- NULL = vigente
+  closed_by_message_id BIGINT REFERENCES messages(id),
   close_reason         TEXT,                     -- por qué dejó de ser cierto
-  superseded_by        INTEGER REFERENCES memories(id)
+  superseded_by        BIGINT REFERENCES memories(id),
+  search               TSVECTOR GENERATED ALWAYS AS
+                         (to_tsvector('spanish', text || ' ' || keywords)) STORED
 );
+
+CREATE INDEX memories_vigentes ON memories (user_id) WHERE valid_to IS NULL;
+CREATE INDEX memories_search   ON memories USING GIN (search);
 ```
 
-Más un índice de texto sobre `text` y `keywords`, usado solo cuando los vigentes no caben en el contexto (D-4).
+`search` es el índice de texto en español: reduce las palabras a su raíz, así "vivo", "vive" y "vivir" coinciden. Solo se usa cuando los vigentes no caben en el contexto (D-4).
 
 **Qué aporta cada campo a la rúbrica**
 
@@ -134,8 +139,8 @@ Validación antes de aplicar: todo `id` debe ser un recuerdo vigente de ese usua
 |---|---|---|---|---|
 | D-1 | Reconciliar al escribir, con una sola llamada al modelo | La memoria ya está correcta cuando se lee; una llamada mantiene la latencia baja | Acumular todo y resolver contradicciones al leer: es el problema que venimos a resolver. Dos llamadas (extraer, luego reconciliar): doble latencia sin ganancia | RF-1 a RF-4 |
 | D-2 | Recuerdos inmutables con vigencia | El historial y el origen salen sin código adicional; nada se pierde por un error del modelo | Editar o borrar filas: destruye el pasado y hace irrecuperable un mal reemplazo | RF-5, RF-7.2 |
-| D-3 | SQLite en un archivo | Cero infraestructura, corre sin internet, sobrevive reinicios | Base en la nube: depende de la red del recinto. Base vectorial: una pieza más que instalar y explicar | RNF-2, RNF-8 |
-| D-4 | Sin embeddings: se entregan todos los vigentes si caben en 2.000 tokens; si no, búsqueda de texto con `keywords` | Con pocos recuerdos, entregar todo no falla nunca; los recuerdos destilados son cortos | Búsqueda vectorial: falla en silencio cuando no encuentra y agrega una dependencia y una llamada por consulta | RF-7.1, RF-7.5, RNF-7 |
+| D-3 | PostgreSQL en un contenedor Docker, con la conexión por configuración (`DATABASE_URL`) | La web, la API y un agente externo en otra máquina comparten la misma memoria; trae búsqueda de texto en español; deja abierto el camino a vectores (pgvector) sin cambiar de base | SQLite: cero infraestructura, pero al ser un archivo local obliga a que la API y el agente externo corran en la misma máquina. Base vectorial dedicada: ver D-4 | RF-9.3, RNF-2, RNF-7, RNF-8 |
+| D-4 | Sin embeddings: se entregan todos los vigentes si caben en 2.000 tokens; si no, búsqueda de texto en español sobre `search` | El problema no es encontrar texto parecido, es saber qué está vigente: una búsqueda vectorial devuelve "vivo en Bogotá" y "me mudé a Cartagena" con la misma cercanía. La vigencia se resuelve al escribir (D-1), y con recuerdos cortos entregar todos los vigentes no falla nunca | Base vectorial: una llamada de embeddings por escritura y otra por consulta, una dependencia más, y no resuelve la contradicción. Se reconsidera al pasar de miles de recuerdos por usuario, con pgvector sobre la misma base | RF-7.1, RF-7.5, RNF-7 |
 | D-5 | El historial viaja en el contexto, etiquetado como no vigente | El agente decide según la pregunta; cero llamadas extra | Clasificar primero si la pregunta es sobre el pasado: otra llamada y otro punto de fallo | RF-7.2 |
 | D-6 | `remember` corre dentro del turno, no en segundo plano | Solo así se puede avisar en la conversación que un guardado falló | Segundo plano: responde antes, pero el fallo ocurre cuando la respuesta ya se envió | RF-13.2 |
 | D-7 | Solo los mensajes con rol de usuario llegan al reconciliador | El agente no memoriza sus propios errores | Reconciliar la conversación completa: las alucinaciones se vuelven recuerdos | RF-1.7 |
@@ -144,7 +149,7 @@ Validación antes de aplicar: todo `id` debe ser un recuerdo vigente de ese usua
 | D-10 | Modelo intercambiable por configuración, mediante un endpoint compatible con OpenAI; temperatura 0 y salida JSON | Cambiar a un modelo local de respaldo es cambiar tres variables; temperatura 0 da resultados repetibles | SDK propio de un proveedor: ata la demostración a su disponibilidad | RNF-5, RNF-8 |
 | D-11 | La evidencia la genera `evals.py` | Cualquier juez la reproduce con un comando; cumple el reglamento §9.2 | Capturas de pantalla: no son reproducibles ni verificables | Spec §8 |
 | D-12 | Sin framework de agentes ni librería de memoria | La memoria es el producto; son dos llamadas directas que los jueces pueden leer | LangChain, Mem0 o similares: esconden justo lo que se evalúa | Todos |
-| D-13 | Backend en Python fuera de Lovable | El mismo proceso atiende la web y el MCP local sobre un archivo | Backend dentro de Lovable: el núcleo quedaría inaccesible para un agente externo local | RF-9 |
+| D-13 | Backend en Python fuera de Lovable | La API y el MCP local comparten el mismo núcleo y la misma base | Backend dentro de Lovable: el núcleo quedaría inaccesible para un agente externo local | RF-9 |
 
 **Evidencia que produce `evals.py`** (`evidence/resultados.md`):
 
@@ -176,7 +181,7 @@ Validación antes de aplicar: todo `id` debe ser un recuerdo vigente de ese usua
 
 | Hora | Hito |
 |---|---|
-| 1:15 | `memory.py` y `agent.py` funcionando por consola con la capacidad 2 (reemplazo) |
+| 1:15 | Base creada con las dos tablas; `memory.py` y `agent.py` funcionando por consola con la capacidad 2 (reemplazo) |
 | 1:45 | `api.py` con la web conectada; `mcp_server.py` en paralelo |
 | 2:15 | `evals.py` corrido y `evidence/` generada; web copiada a `web/`; README |
 | 2:30 | Entrega en ByteArena (el desempate favorece la entrega más temprana) |
