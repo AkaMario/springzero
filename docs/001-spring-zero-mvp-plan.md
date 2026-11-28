@@ -11,7 +11,7 @@ No existe un archivo de constitución en el repositorio. Este plan toma como tal
 | Memoria genérica, sin catálogo de temas | Spec §1 | El reconciliador aplica una sola prueba de compatibilidad; ningún campo ni regla nombra un tema |
 | Las 13 reglas de negocio | PRODUCTO.md | Matriz de cobertura (§6) |
 | Resultados reproducibles y verificables por los jueces | Reglamento §9.2 | Evidencia generada por un script, no a mano (§5, D-11) |
-| El repositorio público contiene todo el código | Reglamento §6.2 | La web se copia a `web/` antes de entregar |
+| El repositorio público contiene todo el código | Reglamento §6.2 | La web vive en `web/` dentro del mismo repositorio |
 | Demostración alternativa ante fallos | Reglamento §10.2.4 | Base y modelo intercambiables por configuración: PostgreSQL local y modelo local como respaldo (D-3, D-10) |
 | Declarar componentes de terceros | Reglamento §6.1.7 | Lista en el README |
 | Lo mínimo que funcione | Equipo | Cinco módulos, dos tablas, un solo servicio externo (la base) |
@@ -27,7 +27,7 @@ springzero/
 │   ├── mcp_server.py    Fachada para agentes externos
 │   ├── evals.py         Ejecuta las capacidades y genera la evidencia
 │   └── requirements.txt
-├── web/                 Demo (generada en Lovable, copiada aquí)
+├── web/                 Demo: SPA en React
 ├── evidence/            Resultados generados por evals.py
 ├── docs/                Producto y especificación
 ├── specs/               Este plan
