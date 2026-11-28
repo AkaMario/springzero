@@ -1,0 +1,12 @@
+{
+  "name": "back",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000",
+    "build": "uv run python -m compileall -q app",
+    "build:docker": "docker build -t springzero/back .",
+    "lint": "uv run ruff check .",
+    "test": "uv run pytest"
+  }
+}

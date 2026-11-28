@@ -1,0 +1,26 @@
+{
+  "name": "springzero-monorepo",
+  "private": true,
+  "packageManager": "npm@12.0.2",
+  "workspaces": [
+    "frontend",
+    "back"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:front": "turbo run dev --filter=frontend",
+    "dev:back": "turbo run dev --filter=back",
+    "build": "turbo run build",
+    "build:front": "turbo run build --filter=frontend",
+    "build:back": "turbo run build --filter=back",
+    "lint": "turbo run lint",
+    "lint:front": "turbo run lint --filter=frontend",
+    "lint:back": "turbo run lint --filter=back",
+    "test": "turbo run test",
+    "test:front": "turbo run test --filter=frontend",
+    "test:back": "turbo run test --filter=back"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0"
+  }
+}
