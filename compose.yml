@@ -1,7 +1,7 @@
 name: springzero
 
 # Uso:
-#   docker compose up -d                 -> infraestructura (Postgres + MinIO + Trino)
+#   docker compose up -d                 -> infraestructura (Postgres + pgAdmin + MinIO + Trino)
 #   docker compose --profile app up -d   -> infraestructura + backend Python
 
 services:
@@ -25,6 +25,26 @@ services:
       retries: 5
       start_period: 20s
       start_interval: 1s
+
+  # Administración web de Postgres: http://localhost:5050 (sin login, modo escritorio).
+  pgadmin:
+    image: dpage/pgadmin4:9.19
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@springzero.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGADMIN_CONFIG_UPGRADE_CHECK_ENABLED: "False"
+      PGADMIN_LISTEN_PORT: 80
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - pgadmindata:/var/lib/pgadmin
+      - ./infra/pgadmin/servers.json:/pgadmin4/servers.json:ro
 
   minio:
     image: quay.io/minio/aistor/minio:RELEASE.2026-09-19T17-05-25Z
@@ -126,3 +146,4 @@ secrets:
 volumes:
   pgdata:
   miniodata:
+  pgadmindata:

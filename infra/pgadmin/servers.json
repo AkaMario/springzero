@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "SpringZero",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "springzero",
+      "Username": "springzero",
+      "SSLMode": "prefer"
+    }
+  }
+}
