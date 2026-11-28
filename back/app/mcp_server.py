@@ -5,12 +5,16 @@ guarda aparece en el panel y en los demás agentes del mismo usuario.
 
     python -m app.mcp_server            # stdio (Claude Desktop, Claude Code, etc.)
     python -m app.mcp_server --http     # streamable HTTP en MCP_HOST:MCP_PORT (por defecto 127.0.0.1:8001)
+
+Además, la API lo sirve en http://<api>/mcp (ver `http_routes`), así que con el
+stack levantado basta con:  claude mcp add --transport http springzero http://localhost:8000/mcp
 """
 
 import os
 import sys
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 
 from app import core, db
 from app.config import get_settings
@@ -50,6 +54,27 @@ def recall(query: str = "") -> str:
     except Exception:  # noqa: BLE001
         return "No se pudo recuperar la memoria en este momento."
     return context or "No hay recuerdos de este usuario."
+
+
+def http_routes(cors_origins: list[str]) -> list:
+    """Rutas de streamable HTTP para montarlas en la API (sin estado, respuestas JSON)."""
+    hosts = ["localhost", "127.0.0.1", "app", *filter(None, os.getenv("MCP_ALLOWED_HOSTS", "").split(","))]
+    origins = (
+        [f"http://{h}:*" for h in ("localhost", "127.0.0.1")]
+        if "*" in cors_origins
+        else cors_origins
+    )
+    app = mcp.streamable_http_app(
+        streamable_http_path="/mcp",
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[*hosts, *(f"{h}:*" for h in hosts)],
+            allowed_origins=origins,
+        ),
+    )
+    return list(app.routes)
 
 
 def main() -> None:

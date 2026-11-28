@@ -132,8 +132,10 @@ services:
       TRINO_USER: springzero
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
       GOOGLE_MODEL: ${GOOGLE_MODEL:-gemini-2.5-flash}
+      # Esfuerzo de razonamiento: low vale para Gemini y para Groq (gpt-oss solo acepta low/medium/high)
+      GOOGLE_THINKING: ${GOOGLE_THINKING:-low}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
-      MEMORY_USER_ID: ${MEMORY_USER_ID:-demo}
+      MEMORY_USER_ID: ${MEMORY_USER_ID:-admin}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       # Rostros: fotos en MinIO, metadatos en Iceberg consultados con Trino

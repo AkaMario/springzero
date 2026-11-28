@@ -65,16 +65,31 @@ export const demoService: MemoryService = {
       warnings: ['La respuesta es ilustrativa y no proviene de un agente real.'],
     }
   },
+  async chatPhoto() {
+    return {
+      response: 'Demostración visual: sin backend no se registran ni reconocen personas.',
+      warnings: ['Conecta el backend para usar fotos en el chat.'],
+    }
+  },
   async reset(userId) {
     localStorage.setItem(demoPrefix + encodeURIComponent(userId), JSON.stringify([]))
   },
+}
+
+async function errorDetail(response: Response): Promise<string> {
+  let detail = ''
+  try {
+    const body: unknown = await response.json()
+    if (record(body) && typeof body.detail === 'string') detail = ` ${body.detail}`
+  } catch { /* sin cuerpo JSON */ }
+  return `El servicio respondió con error ${response.status}.${detail}`
 }
 
 export function createApiService(baseUrl: string): MemoryService {
   const base = baseUrl.replace(/\/+$/, '')
   async function request(path: string, init?: RequestInit, expectedStatus?: number): Promise<unknown> {
     const response = await fetch(`${base}${path}`, init)
-    if (!response.ok) throw new Error(`El servicio respondió con error ${response.status}.`)
+    if (!response.ok) throw new Error(await errorDetail(response))
     if (expectedStatus !== undefined && response.status !== expectedStatus) throw new Error(`El servicio respondió con estado ${response.status}; se esperaba ${expectedStatus}.`)
     if (response.status === 204) return null
     const content = await response.text()
@@ -94,6 +109,17 @@ export function createApiService(baseUrl: string): MemoryService {
       if (!record(data) || typeof data.reply !== 'string') {
         throw new Error('La respuesta del chat no coincide con el contrato.')
       }
+      return { response: data.reply, warnings: [] }
+    },
+    async chatPhoto(input, image) {
+      const form = new FormData()
+      form.append('user_id', input.user_id)
+      form.append('session_id', input.session_id)
+      form.append('message', input.message)
+      form.append('memory', String(input.memory))
+      form.append('image', image)
+      const data = await request('/chat/photo', { method: 'POST', body: form })
+      if (!record(data) || typeof data.reply !== 'string') throw new Error('La respuesta del chat con foto no coincide con el contrato.')
       return { response: data.reply, warnings: [] }
     },
     async reset(userId) {

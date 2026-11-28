@@ -61,3 +61,32 @@
   .chat-user-message { max-width: 90%; }
   .chat-composer-footer { flex-wrap: wrap; }
 }
+.chat-photo { display: block; max-width: min(280px, 100%); max-height: 280px; margin-top: 8px; border-radius: 10px; object-fit: cover; }
+.chat-attachment { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid #465349; border-radius: 14px; background: #242d26; }
+.chat-attachment img { flex: none; width: 56px; height: 56px; border-radius: 10px; object-fit: cover; }
+.chat-attachment div { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.chat-attachment strong { color: #f0f4eb; font-size: 14px; }
+.chat-attachment span { color: #b8c8b6; font-size: 13px; line-height: 1.45; }
+.chat-attachment button { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: #dbead1; cursor: pointer; }
+.chat-attachment button:hover { background: #39483a; }
+.chat-composer.is-dragging .chat-input-row { border-color: #d3e8ac; border-style: dashed; background: #2b362c; }
+.photo-picker { position: relative; flex: none; }
+.photo-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 20; display: flex; flex-direction: column; min-width: 190px; padding: 6px; border: 1px solid #465349; border-radius: 12px; background: #1f2721; box-shadow: 0 10px 30px #0008; }
+.photo-menu button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 8px; background: transparent; color: #e0eadc; font-size: 14px; text-align: left; cursor: pointer; }
+.photo-menu button:hover, .photo-menu button:focus-visible { background: #39483a; outline: none; }
+.camera-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; background: #000b; }
+.camera-dialog { display: flex; flex-direction: column; gap: 12px; width: min(560px, 100%); max-height: calc(100dvh - 32px); padding: 16px; border: 1px solid #465349; border-radius: 16px; background: #1f2721; color: #e0eadc; outline: none; }
+.camera-dialog header { display: flex; justify-content: space-between; align-items: center; }
+.camera-dialog h2 { margin: 0; color: #f0f4eb; font-size: 18px; }
+.camera-x { width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: #dbead1; font-size: 22px; cursor: pointer; }
+.camera-x:hover { background: #39483a; }
+.camera-stage { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 12px; background: #111712; }
+.camera-stage video, .camera-stage img { width: 100%; height: 100%; object-fit: cover; }
+.camera-stage video { transform: scaleX(-1); } /* espejo, como un selfie; la foto se guarda sin espejo */
+.camera-hint { position: absolute; margin: 0; padding: 0 20px; color: #cbd9c6; text-align: center; line-height: 1.5; }
+.camera-hint.error { color: #f3b4aa; }
+.camera-note { margin: 0; color: #b5c5b1; font-size: 13px; line-height: 1.5; }
+.camera-dialog footer { display: flex; justify-content: center; gap: 10px; min-height: 64px; align-items: center; }
+.camera-shutter { display: grid; place-items: center; width: 64px; height: 64px; padding: 0; border: 3px solid #d3e8ac; border-radius: 50%; background: transparent; cursor: pointer; }
+.camera-shutter span { width: 48px; height: 48px; border-radius: 50%; background: #d3e8ac; transition: transform .1s; }
+.camera-shutter:active span { transform: scale(.9); }

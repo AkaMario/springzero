@@ -4,7 +4,8 @@ import { isCurrent } from './memory'
 import type { ChatResponse, Memory } from './memory'
 import { MemoryGraph } from './MemoryGraph.tsx'
 import { MessageContent } from './MessageContent'
-import { FaceAttachment } from './FaceAttachment'
+import { McpPanel } from './McpPanel'
+import { CameraCapture } from './CameraCapture'
 import { checkHealth, isDemo, memoryService } from './services'
 import './App.css'
 import './visual.css'
@@ -13,7 +14,11 @@ import './Chat.css'
 type Page = 'conversacion' | 'memoria' | 'agentes'
 type Tab = 'vigentes' | 'historial'
 type IconName = 'chat' | 'memory' | 'connect' | 'arrow' | 'plus' | 'history' | 'spark' | 'shield' | 'close' | 'reset' | 'external' | 'camera'
-type Turn = { id: string; question: string; answer: ChatResponse | null; error: string | null }
+type Turn = { id: string; question: string; imageUrl?: string; answer: ChatResponse | null; error: string | null }
+type Attachment = { file: File; url: string }
+
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024
 
 const icons: Record<IconName, ReactNode> = {
   chat: <><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8M8 12h5"/></>,
@@ -43,10 +48,29 @@ function displayDate(date: string) {
   return Number.isNaN(parsed.getTime()) ? 'Fecha no disponible' : new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
 }
 
+// Mismas reglas que el backend (back/app/api.py · ID_PATTERN): 1 a 64 caracteres.
+const USER_PATTERN = /^[\p{L}\p{N}_.@-](?:[\p{L}\p{N}_ .@-]{0,62}[\p{L}\p{N}_.@-])?$/u
+const USER_KEY = 'springzero:user_id'
+// Usuario predeterminado (seed): el mismo que MEMORY_USER_ID del backend, así web y MCP comparten memoria.
+export const DEFAULT_USER = 'admin'
+
+function storedUser(): string {
+  try {
+    const value = window.localStorage.getItem(USER_KEY) ?? ''
+    return USER_PATTERN.test(value) ? value : DEFAULT_USER
+  } catch {
+    return DEFAULT_USER
+  }
+}
+
+function saveUser(value: string) {
+  try { window.localStorage.setItem(USER_KEY, value) } catch { /* navegación privada: solo dura la sesión */ }
+}
+
 function App() {
   const [page, setPage] = useState<Page>('conversacion')
-  const [userId, setUserId] = useState('demo')
-  const [userInput, setUserInput] = useState('demo')
+  const [userId, setUserId] = useState(storedUser)
+  const [userInput, setUserInput] = useState(storedUser)
   const [userError, setUserError] = useState('')
   const [memories, setMemories] = useState<Memory[]>([])
   const [memoryError, setMemoryError] = useState('')
@@ -64,7 +88,14 @@ function App() {
   const [resetting, setResetting] = useState(false)
   const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
-  const [faceOpen, setFaceOpen] = useState(false)
+  const [attachment, setAttachment] = useState<Attachment | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const cameraInput = useRef<HTMLInputElement>(null)
+  const photoPicker = useRef<HTMLDivElement>(null)
+  const [photoMenu, setPhotoMenu] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const imageUrls = useRef<string[]>([])
   const sessionId = useRef(crypto.randomUUID())
   const generation = useRef(0)
   const chatBody = useRef<HTMLDivElement>(null)
@@ -75,9 +106,46 @@ function App() {
     if (body && followChat.current) body.scrollTop = body.scrollHeight
   }, [turns])
 
+  useEffect(() => () => { imageUrls.current.forEach((url) => URL.revokeObjectURL(url)) }, [])
+
+  function attach(file: File | undefined | null) {
+    if (!file) return
+    if (!PHOTO_TYPES.includes(file.type)) { setActionError('Usa una foto JPEG, PNG o WebP.'); return }
+    if (file.size > PHOTO_MAX_BYTES) { setActionError('La foto supera 5 MB.'); return }
+    const url = URL.createObjectURL(file)
+    imageUrls.current.push(url)
+    setActionError('')
+    setAttachment({ file, url })
+  }
+
   useEffect(() => {
-    if (page !== 'conversacion') setFaceOpen(false)
-  }, [page])
+    if (!photoMenu) return
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !photoPicker.current?.contains(event.target as Node)) setPhotoMenu(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', close)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close) }
+  }, [photoMenu])
+
+  function takePhoto() {
+    setPhotoMenu(false)
+    // Con cámara accesible desde el navegador se usa la vista previa; si no (algunos móviles), la cámara del sistema.
+    if (typeof navigator.mediaDevices?.getUserMedia === 'function') setCameraOpen(true)
+    else cameraInput.current?.click()
+  }
+
+  function pickPhoto() {
+    setPhotoMenu(false)
+    setCameraOpen(false)
+    fileInput.current?.click()
+  }
+
+  function clearAttachment() {
+    setAttachment(null)
+    if (fileInput.current) fileInput.current.value = ''
+    if (cameraInput.current) cameraInput.current.value = ''
+  }
 
   useEffect(() => {
     if (!checkHealth) return
@@ -102,6 +170,7 @@ function App() {
   useEffect(() => {
     let cancelled = false
     let pending = false
+    if (!userId) { setLoading(false); return }
     async function load() {
       if (pending) return
       pending = true
@@ -138,7 +207,7 @@ function App() {
     setBusy(false)
     setActionError('')
     setNotice('')
-    setFaceOpen(false)
+    clearAttachment()
   }
 
   function changeUser(event: FormEvent) {
@@ -146,9 +215,11 @@ function App() {
     if (resetting) return
     const next = userInput.trim()
     if (!next) { setUserError('Escribe un identificador para continuar.'); return }
-    if (next.length > 80) { setUserError('Usa un identificador de máximo 80 caracteres.'); return }
+    if (next.length > 64) { setUserError('Usa un identificador de máximo 64 caracteres.'); return }
+    if (!USER_PATTERN.test(next)) { setUserError('Usa letras, números, espacios o . _ @ -'); return }
     setUserError('')
     setUserInput(next)
+    saveUser(next)
     if (next === userId) return
     generation.current++
     sessionId.current = crypto.randomUUID()
@@ -165,24 +236,28 @@ function App() {
     setLastUpdated(null)
     setNotice('')
     setActionError('')
-    setFaceOpen(false)
+    clearAttachment()
   }
 
   async function send(event: FormEvent) {
     event.preventDefault()
     const question = draft.trim()
-    if (!question || busy || resetting) return
+    const photo = attachment
+    if ((!question && !photo) || busy || resetting) return
+    if (!userId) { setUserError('Escribe tu identificador de usuario y pulsa la flecha para empezar.'); return }
     const turnId = crypto.randomUUID()
     const requestGeneration = generation.current
     const activeSession = sessionId.current
     setDraft('')
+    clearAttachment()
     setNotice('')
     setActionError('')
     setBusy(true)
     followChat.current = true
-    setTurns((previous) => [...previous, { id: turnId, question, answer: null, error: null }])
+    setTurns((previous) => [...previous, { id: turnId, question, imageUrl: photo?.url, answer: null, error: null }])
     try {
-      const answer = await memoryService.chat({ user_id: userId, session_id: activeSession, message: question, memory: true })
+      const request = { user_id: userId, session_id: activeSession, message: question, memory: true }
+      const answer = photo ? await memoryService.chatPhoto(request, photo.file) : await memoryService.chat(request)
       if (requestGeneration !== generation.current) return
       setTurns((previous) => previous.map((turn) => turn.id === turnId ? { ...turn, answer } : turn))
     } catch (error) {
@@ -206,7 +281,7 @@ function App() {
       generation.current++
       sessionId.current = crypto.randomUUID()
       setTurns([])
-      setFaceOpen(false)
+      clearAttachment()
       followChat.current = true
       setDraft('')
       setMemories([])
@@ -231,7 +306,7 @@ function App() {
           <button key={item.id} className={`nav-item ${page === item.id ? 'active' : ''}`} onClick={() => setPage(item.id)} aria-current={page === item.id ? 'page' : undefined}><Icon name={item.icon}/>{item.label}<span className="nav-indicator"/></button>)}
       </nav>
       <div className="sidebar-bottom">
-        <form className="user-switch" onSubmit={changeUser}><label htmlFor="user-id">Usuario</label><div className="user-entry"><input id="user-id" value={userInput} onChange={(event) => setUserInput(event.target.value)} maxLength={80} disabled={resetting}/><button type="submit" aria-label="Cambiar usuario" disabled={resetting}><Icon name="arrow" size={17}/></button></div>{userError && <p className="input-error" role="alert">{userError}</p>}<small>Sin contraseña; no uses datos sensibles.</small></form>
+        <form className="user-switch" onSubmit={changeUser}><label htmlFor="user-id">Usuario</label><div className="user-entry"><input id="user-id" value={userInput} onChange={(event) => setUserInput(event.target.value)} maxLength={64} placeholder="Tu nombre o identificador" disabled={resetting}/><button type="submit" aria-label="Cambiar usuario" disabled={resetting}><Icon name="arrow" size={17}/></button></div>{userError && <p className="input-error" role="alert">{userError}</p>}<small>Sin contraseña; no uses datos sensibles.</small></form>
       </div>
     </aside>
     <main className="main">
@@ -244,19 +319,35 @@ function App() {
           {turns.length > 0 && <div className="conversation-toolbar"><button className="button outline" onClick={newConversation} disabled={resetting}><Icon name="plus" size={17}/> Nueva conversación</button></div>}
           {turns.length === 0 ? <div className="chat-welcome"><h1>¿Qué tienes en mente?</h1><p>Conversa con Sprint Zero. Tu memoria te acompaña.</p></div> : <div className="agent-chat-body" ref={chatBody} onScroll={(event) => { const body = event.currentTarget; followChat.current = body.scrollHeight - body.scrollTop - body.clientHeight < 120 }}>
             <div className="chat-messages" role="log" aria-live="polite" aria-relevant="additions text">{turns.map((turn) => <div className="chat-turn" key={turn.id}>
-              <div className="chat-user-message"><span>Tú</span><p>{turn.question}</p></div>
+              <div className="chat-user-message"><span>Tú</span>{turn.imageUrl && <img className="chat-photo" src={turn.imageUrl} alt="Foto enviada"/>}{turn.question && <p>{turn.question}</p>}</div>
               <div className="chat-answer"><span className="answer-avatar" aria-hidden="true">✳</span><div className="answer-content"><strong>Sprint Zero</strong>{turn.answer ? <><MessageContent text={turn.answer.response}/>{turn.answer.warnings.map((warning, index) => <p className="chat-warning" key={index}>{warning}</p>)}</> : turn.error ? <p className="chat-error" role="alert">No se pudo obtener la respuesta: {turn.error}</p> : <div className="chat-pending" role="status"><span className="typing-dots" aria-hidden="true"><i/><i/><i/></span><span>Preparando respuesta…</span></div>}</div></div>
             </div>)}</div>
           </div>}
-          {faceOpen && <FaceAttachment userId={userId} onClose={() => setFaceOpen(false)}/>}
-          <form className="chat-composer" onSubmit={(event) => void send(event)}>
+          {cameraOpen && <CameraCapture onClose={() => setCameraOpen(false)} onPickFile={pickPhoto} onCapture={(file) => { attach(file); setCameraOpen(false) }}/>}
+          <form className={`chat-composer${dragging ? ' is-dragging' : ''}`} onSubmit={(event) => void send(event)}
+            onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setDragging(true) } }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => { event.preventDefault(); setDragging(false); attach(event.dataTransfer.files[0]) }}>
+            {attachment && <div className="chat-attachment">
+              <img src={attachment.url} alt="Foto adjunta"/>
+              <div><strong>Foto adjunta</strong><span>Escribe «Mucho gusto, soy Mario» para que la recuerde, o «¿Quién soy?» para reconocerte. Usa solo fotos con consentimiento.</span></div>
+              <button type="button" onClick={clearAttachment} aria-label="Quitar foto"><Icon name="close" size={16}/></button>
+            </div>}
             <label htmlFor="message" className="chat-input-label">Tu mensaje</label>
             <div className="chat-input-row">
-              <button className="face-trigger" type="button" onClick={() => setFaceOpen((open) => !open)} disabled={resetting} aria-expanded={faceOpen} aria-label="Buscar persona por foto" title="Buscar persona por foto"><Icon name="camera" size={20}/></button>
-              <textarea id="message" rows={1} placeholder="Escribe un mensaje..." value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} maxLength={4000} disabled={resetting}/>
-              <button className="send-button" type="submit" disabled={!draft.trim() || busy || resetting} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button>
+              <div className="photo-picker" ref={photoPicker}>
+                <button className="face-trigger" type="button" onClick={() => setPhotoMenu((open) => !open)} disabled={resetting || busy} aria-haspopup="menu" aria-expanded={photoMenu} aria-label="Adjuntar foto" title="Tomar o elegir una foto"><Icon name="camera" size={20}/></button>
+                {photoMenu && <div className="photo-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={takePhoto} autoFocus><Icon name="camera" size={17}/> Tomar foto</button>
+                  <button type="button" role="menuitem" onClick={pickPhoto}><Icon name="plus" size={17}/> Elegir foto</button>
+                </div>}
+              </div>
+              <input ref={fileInput} type="file" accept={PHOTO_TYPES.join(',')} hidden onChange={(event) => attach(event.target.files?.[0])}/>
+              <input ref={cameraInput} type="file" accept="image/*" capture="user" hidden onChange={(event) => attach(event.target.files?.[0])}/>
+              <textarea id="message" rows={1} placeholder={attachment ? 'Ej.: «Mucho gusto, soy Mario» o «¿Quién soy?»' : 'Escribe un mensaje o adjunta una foto...'} value={draft} onChange={(event) => setDraft(event.target.value)} onPaste={(event) => { const file = [...event.clipboardData.files].find((f) => f.type.startsWith('image/')); if (file) { event.preventDefault(); attach(file) } }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} maxLength={4000} disabled={resetting}/>
+              <button className="send-button" type="submit" disabled={(!draft.trim() && !attachment) || busy || resetting} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button>
             </div>
-            <div className="chat-composer-footer"><span>{busy ? 'Esperando respuesta del agente' : 'Enter para enviar · Shift + Enter para una nueva línea'}</span><span>{draft.length} / 4000</span></div>
+            <div className="chat-composer-footer"><span>{busy ? 'Esperando respuesta del agente' : 'Enter para enviar · Shift + Enter nueva línea · 📷 arrastra, pega o adjunta una foto'}</span><span>{draft.length} / 4000</span></div>
           </form>
         </section>}
         {page === 'memoria' && <>
@@ -266,8 +357,7 @@ function App() {
         </>}
         {page === 'agentes' && <section className="integration-page">
           <div className="page-intro"><div><h1>Un contexto, <em>muchos agentes.</em></h1><p>La misma memoria puede estar disponible en las herramientas que ya utilizas.</p></div></div>
-          <div className="integration-hero"><div><span className="tag pending">INTEGRACIÓN PENDIENTE DE VALIDACIÓN</span><h2>Conecta con el ecosistema.</h2><p>El plan técnico propone herramientas MCP y una API HTTP sobre el mismo núcleo de memoria. El equipo de backend debe implementar y confirmar la conexión.</p><div className="integration-steps"><div><b>01</b><span>El agente consulta la memoria vigente.</span></div><div><b>02</b><span>El usuario aporta información desde su agente.</span></div><div><b>03</b><span>La actualización queda disponible para otros agentes.</span></div></div></div></div>
-          <div className="integration-cards"><article><Icon name="connect"/><h3>MCP</h3><p>Herramientas propuestas: <code>remember</code> y <code>recall</code>. El frontend no verifica esta conexión.</p><span>PENDIENTE DE BACKEND</span></article><article><Icon name="external"/><h3>API HTTP</h3><p>El frontend utiliza el contrato acordado para chat y memorias. Su implementación depende del backend.</p><span>{isDemo ? 'NO CONFIGURADA' : 'URL CONFIGURADA · API NO VERIFICADA'}</span></article></div>
+          <McpPanel onMemoryChanged={() => setRefresh((value) => value + 1)}/>
         </section>}
         {page !== 'conversacion' && <footer><span>Sprint Zero</span><span>Memoria para agentes</span></footer>}
       </div>

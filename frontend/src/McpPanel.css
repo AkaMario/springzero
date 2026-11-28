@@ -1,0 +1,30 @@
+.mcp-panel { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
+.mcp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.mcp-head h2 { margin: 0; color: #f0f4ed; font-size: 22px; }
+.mcp-head p { margin: 6px 0 0; color: #b8c8b6; }
+.mcp-status { flex: none; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .6px; background: #39483a; color: #dbead1; }
+.mcp-status.ok { background: #d3e8ac; color: #233021; }
+.mcp-status.error { background: #5a2e2a; color: #f3b4aa; }
+.mcp-problem { margin: 0; color: #f3b4aa; }
+.mcp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.mcp-card { padding: 18px 20px; border: 1px solid #465349; border-radius: 14px; background: #242d26; color: #e0eadc; min-width: 0; }
+.mcp-card h3 { margin: 0 0 10px; color: #f0f4eb; font-size: 16px; }
+.mcp-card h3:not(:first-child) { margin-top: 18px; }
+.mcp-card dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
+.mcp-card dt { color: #b5c5b1; }
+.mcp-card dd { margin: 0; overflow-wrap: anywhere; }
+.mcp-card code { padding: 1px 5px; border-radius: 4px; background: #303c30; font-size: .9em; }
+.mcp-tools { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.mcp-tools li { display: flex; flex-direction: column; gap: 3px; }
+.mcp-tools span { color: #c7d7c2; line-height: 1.45; }
+.mcp-muted { margin: 10px 0 0; color: #b5c5b1; font-size: 13px; line-height: 1.5; }
+.mcp-try { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.mcp-try input { flex: 1 1 200px; min-width: 0; padding: 10px 12px; border: 1px solid #465349; border-radius: 10px; background: #1b221d; color: #f0f4ed; font-size: 14px; }
+.mcp-tabs { display: inline-flex; border: 1px solid #465349; border-radius: 10px; overflow: hidden; }
+.mcp-tabs button { padding: 8px 12px; border: 0; background: transparent; color: #dbead1; font-family: ui-monospace, monospace; cursor: pointer; }
+.mcp-tabs button[aria-pressed="true"] { background: #d3e8ac; color: #233021; }
+.mcp-output { margin: 12px 0 0; max-height: 260px; overflow: auto; padding: 12px; border-radius: 8px; background: #151d17; color: #e0eadc; font-size: 13px; line-height: 1.5; white-space: pre-wrap; }
+.mcp-snippet { display: flex; gap: 10px; align-items: flex-start; margin-top: 6px; padding: 10px 12px; border-radius: 8px; background: #151d17; }
+.mcp-snippet code, .mcp-snippet pre { flex: 1; min-width: 0; margin: 0; padding: 0; background: transparent; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcp-snippet button { flex: none; padding: 5px 10px; border: 1px solid #465349; border-radius: 8px; background: transparent; color: #dbead1; cursor: pointer; }
+@media (max-width: 720px) { .mcp-head { flex-direction: column; } }

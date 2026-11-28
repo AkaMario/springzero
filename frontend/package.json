@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test tests/memory.test.mjs tests/message.test.mjs",
+    "test": "node --experimental-strip-types --test tests/memory.test.mjs tests/message.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

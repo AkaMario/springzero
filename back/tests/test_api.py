@@ -29,3 +29,27 @@ def test_cors_abierto():
 
 def test_admin_snapshot_desactivado_sin_token():
     assert client.post("/analytics/snapshot").status_code == 404
+
+
+def test_mcp_http_lista_herramientas_y_responde_recall(monkeypatch):
+    from app import core
+
+    monkeypatch.setattr(core, "recall", lambda user, query="": f"VIGENTE:\n- dato de {user}")
+    with TestClient(app, base_url="http://localhost:8000") as c:
+        headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+        init = c.post("/mcp", headers=headers, json={
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "test", "version": "0"}},
+        })
+        assert init.status_code == 200, init.text
+        tools = c.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        assert {t["name"] for t in tools.json()["result"]["tools"]} == {"remember", "recall"}
+        call = c.post("/mcp", headers=headers, json={
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "recall", "arguments": {}},
+        })
+        assert "dato de" in call.json()["result"]["content"][0]["text"]
+        bad = c.post("/mcp", headers={**headers, "Host": "evil.example"}, json={"jsonrpc": "2.0", "id": 4,
+                                                                              "method": "tools/list"})
+        assert bad.status_code in (400, 403, 421)
+        assert c.get("/mcp/info").json()["tools"] == ["remember", "recall"]
