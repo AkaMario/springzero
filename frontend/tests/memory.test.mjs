@@ -179,3 +179,31 @@ test('face service exposes backend errors and rejects malformed results', async 
   globalThis.fetch = async () => Response.json({ name: 'Ana' })
   await assert.rejects(() => service.enroll('ana', 'Ana', image, signal), /contrato/)
 })
+
+test('chat with photo sends message, session and image as multipart to /chat/photo', async () => {
+  const requests = []
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, init })
+    return Response.json({ reply: 'Eres **Mario**.', action: 'recognized', people: [] })
+  }
+  const service = createApiService('/api')
+  const image = new File(['image'], 'foto.jpg', { type: 'image/jpeg' })
+  const answer = await service.chatPhoto({ user_id: 'admin', session_id: 's1', message: '¿Quién soy?', memory: true }, image)
+  assert.equal(answer.response, 'Eres **Mario**.')
+  assert.equal(requests[0].url, '/api/chat/photo')
+  const body = requests[0].init.body
+  assert.equal(body.get('user_id'), 'admin')
+  assert.equal(body.get('session_id'), 's1')
+  assert.equal(body.get('message'), '¿Quién soy?')
+  assert.equal(body.get('memory'), 'true')
+  assert.equal(body.get('image'), image)
+})
+
+test('API errors include the backend detail', async () => {
+  globalThis.fetch = async () => Response.json({ detail: 'Usa una imagen JPEG, PNG o WebP.' }, { status: 415 })
+  const service = createApiService('/api')
+  await assert.rejects(
+    service.chatPhoto({ user_id: 'admin', session_id: 's1', message: '', memory: true }, new File(['x'], 'a.gif', { type: 'image/gif' })),
+    /415\. Usa una imagen JPEG, PNG o WebP\./,
+  )
+})

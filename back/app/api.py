@@ -227,3 +227,30 @@ async def face_image(
     if data is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
+
+
+# ---------- Fotos dentro del chat ----------
+
+class PhotoChatOut(BaseModel):
+    reply: str
+    action: str  # registered | recognized | no_person | too_many | none | error
+    people: list[RecognizedPerson] = []
+
+
+@router.post("/chat/photo", response_model=PhotoChatOut, tags=["faces"])
+async def chat_photo(
+    user_id: UserIdForm,
+    session_id: UserIdForm,
+    image: Annotated[UploadFile, File()],
+    message: Annotated[str, Form(max_length=4000)] = "",
+    memory: Annotated[bool, Form()] = True,
+) -> dict:
+    """Un turno de chat con foto: «soy Mario» la registra; «¿quién soy?» la reconoce."""
+    faces = _faces()
+    from app import photo_chat
+
+    data = await _read_image(image)
+    try:
+        return await run_in_threadpool(photo_chat.handle, user_id, session_id, message.strip(), data, memory)
+    except faces.InvalidImage as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None

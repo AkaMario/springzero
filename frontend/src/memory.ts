@@ -30,6 +30,8 @@ export interface ChatResponse {
 export interface MemoryService {
   list(userId: string): Promise<Memory[]>
   chat(request: ChatRequest): Promise<ChatResponse>
+  /** Turno de chat con foto: «soy Mario» la registra; «¿quién soy?» la reconoce. */
+  chatPhoto(request: ChatRequest, image: File): Promise<ChatResponse>
   reset(userId: string): Promise<void>
 }
 

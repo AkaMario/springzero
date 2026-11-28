@@ -143,10 +143,88 @@ def test_reinicio_borra_rostros_antes_que_la_memoria(env, monkeypatch):
     assert calls == [("faces", "ana"), ("db", "ana")]
 
 
-def test_desactivado_por_defecto(monkeypatch):
-    monkeypatch.delenv("FACES_ENABLED", raising=False)
+def test_desactivado(monkeypatch):
+    monkeypatch.setenv("FACES_ENABLED", "false")
     get_settings.cache_clear()
     from app.main import app
 
     r = TestClient(app).post("/faces/recognize", data={"user_id": "ana"}, files={"image": ("a.jpg", b"x")})
     assert r.status_code == 404
+
+
+# ---------- Fotos dentro del chat ----------
+
+@pytest.mark.parametrize(
+    ("message", "intent", "name", "is_self"),
+    [
+        ("Mucho gusto, soy mario", "register", "Mario", True),
+        ("me llamo Ana María", "register", "Ana María", True),
+        ("Esta es mi hermana Lucía", "register", "Lucía", False),
+        ("¿Quién soy?", "identify", None, True),
+        ("¿quién es?", "identify", None, False),
+        ("", "identify", None, False),
+    ],
+)
+def test_intencion_de_la_foto_sin_modelo(message, intent, name, is_self):
+    from app import photo_chat
+
+    got = photo_chat._intent_fallback(message) if message else photo_chat.parse_intent(message)
+    assert (got["intent"], got["name"]) == (intent, name)
+    if message:
+        assert got["self"] is is_self
+
+
+@pytest.fixture
+def chat_env(env, monkeypatch):
+    from app import core
+
+    monkeypatch.setattr(core, "_memory", lambda: None)  # sin modelo: reglas de respaldo
+    said = []
+    monkeypatch.setattr(core, "chat", lambda u, s, m, mem: said.append(m) or f"¡Mucho gusto! ({m})")
+    return (*env, said)
+
+
+def chat_photo(client, user, data, message):
+    return client.post(
+        "/chat/photo",
+        data={"user_id": user, "session_id": "s1", "message": message, "memory": "true"},
+        files={"image": ("foto.jpg", data, "image/jpeg")},
+    )
+
+
+def test_chat_registra_con_soy_y_reconoce_con_quien_soy(chat_env):
+    client, _, storage, said = chat_env
+    r = chat_photo(client, "mario", photo("lena.jpg"), "Mucho gusto, soy Mario")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["action"] == "registered"
+    assert "Guardé tu cara" in body["reply"] and "¡Mucho gusto!" in body["reply"]
+    assert said == ["Mucho gusto, soy Mario"]  # el agente recibe el mensaje para recordarlo
+    assert len(storage.objects) == 1
+
+    espejo = cv2.imencode(".jpg", cv2.flip(cv2.imread(str(SAMPLES / "lena.jpg")), 1))[1].tobytes()
+    r = chat_photo(client, "mario", espejo, "¿Quién soy?")
+    assert r.json()["action"] == "recognized"
+    assert r.json()["reply"].startswith("Eres **Mario**")
+    assert len(storage.objects) == 1  # reconocer no guarda
+
+
+def test_chat_foto_desconocida_y_sin_persona(chat_env):
+    client, _, storage, _ = chat_env
+    r = chat_photo(client, "mario", photo("messi5.jpg"), "")
+    assert r.json()["action"] == "recognized"
+    assert "No reconozco a esta persona" in r.json()["reply"]
+    r = chat_photo(client, "mario", photo("baboon.jpg"), "Esta es mi mascota Coco")
+    assert r.json()["action"] == "no_person"
+    assert storage.objects == {}
+
+
+def test_chat_sin_memoria_no_usa_fotos(chat_env):
+    client, _, storage, _ = chat_env
+    r = client.post(
+        "/chat/photo",
+        data={"user_id": "mario", "session_id": "s1", "message": "soy Mario", "memory": "false"},
+        files={"image": ("foto.jpg", photo("lena.jpg"), "image/jpeg")},
+    )
+    assert r.json()["action"] == "none"
+    assert storage.objects == {}

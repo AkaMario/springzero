@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
     # Agentes externos (MCP)
-    memory_user_id: str = "demo"
+    memory_user_id: str = "admin"
 
     # Trino (analítica, fuera del camino caliente)
     trino_host: str = "localhost"
