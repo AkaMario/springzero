@@ -2,32 +2,39 @@
 
 import json
 import os
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from functools import cache
 
-from google import genai
-from google.genai import types
+from openai import OpenAI
 
-MODEL = os.environ.get("GOOGLE_MODEL") or "gemini-3.5-flash"
+from app.config import get_settings
+from app.db import connection
+
 # minimal: ~1 s por llamada. gemini-3.8-flash no admite minimal; con él usar low.
 THINKING = os.environ.get("GOOGLE_THINKING") or "minimal"
+# ponytail: zona fija de Colombia (sin horario de verano); parametrizar si hay usuarios en otra zona
+TZ = timezone(timedelta(hours=-5))
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 
 
 @cache
-def _client() -> genai.Client:
-    return genai.Client()  # lee GOOGLE_API_KEY del entorno
+def _client() -> OpenAI:
+    s = get_settings()
+    # Falla rápido: sin reintentos largos, el agente avisa en la conversación (RF-13).
+    return OpenAI(api_key=s.google_api_key.get_secret_value(), base_url=s.llm_base_url,
+                  timeout=30, max_retries=1)
 
 
 def llm(system: str, prompt: str, json_out: bool = False) -> str:
     """Una llamada al modelo, temperatura 0 (RNF-5). La usa también agent.py."""
-    config = types.GenerateContentConfig(
-        system_instruction=system,
+    r = _client().chat.completions.create(
+        model=get_settings().google_model,
+        messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         temperature=0,
-        response_mime_type="application/json" if json_out else None,
-        thinking_config=types.ThinkingConfig(thinking_level=THINKING),
+        reasoning_effort=THINKING,
+        response_format={"type": "json_object"} if json_out else {"type": "text"},
     )
-    return _client().models.generate_content(model=MODEL, contents=prompt, config=config).text
+    return r.choices[0].message.content
 
 
 # --- T-20 · Reconciliador -------------------------------------------------
@@ -95,6 +102,47 @@ def validate(ops: list, ids: set[int]) -> list[dict]:
             touched.add(op["id"])
         op.setdefault("keywords", "")
         op.setdefault("reason", "")
+    return ops
+
+
+# --- T-21 · remember -------------------------------------------------------
+
+_VIGENTES = "SELECT id, text FROM memories WHERE user_id = %s AND valid_to IS NULL ORDER BY id"
+_INSERT = """INSERT INTO memories (user_id, text, keywords, reason, source_message_id, valid_from)
+             VALUES (%s, %s, %s, %s, %s, %s) RETURNING id"""
+_CLOSE = """UPDATE memories SET valid_to = %s, closed_by_message_id = %s, close_reason = %s, superseded_by = %s
+            WHERE id = %s AND user_id = %s AND valid_to IS NULL"""
+
+
+def remember(user_id: str, session_id: str, role: str, content: str) -> list[dict]:
+    """Guarda el mensaje y aplica sus operaciones en una sola transacción (RF-13.3).
+
+    Solo los mensajes del usuario pasan por el reconciliador (RF-1.7). Si falla el
+    modelo, la validación o la base, lanza excepción y no queda nada guardado.
+    """
+    ops = []
+    if role == "user":
+        # El modelo se llama fuera de la transacción para no retener conexiones del pool.
+        with connection() as conn:
+            current = conn.execute(_VIGENTES, (user_id,)).fetchall()
+        ops = reconcile(datetime.now(TZ).date(), current, content)
+
+    with connection() as conn:
+        msg = conn.execute(
+            "INSERT INTO messages (user_id, session_id, role, content) VALUES (%s, %s, %s, %s) "
+            "RETURNING id, created_at", (user_id, session_id, role, content)).fetchone()
+        # Revalida con los vigentes bloqueados: otro turno pudo cambiarlos mientras pensaba el modelo.
+        if ops:
+            validate(ops, {r["id"] for r in conn.execute(_VIGENTES + " FOR UPDATE", (user_id,))})
+        now, msg_id = msg["created_at"], msg["id"]
+        for op in ops:
+            new_id = None
+            if op["op"] != "RETIRE":
+                new_id = conn.execute(_INSERT, (user_id, op["text"], op["keywords"], op["reason"],
+                                                msg_id, now)).fetchone()["id"]
+                op["new_id"] = new_id
+            if op["op"] != "ADD":
+                conn.execute(_CLOSE, (now, msg_id, op["reason"], new_id, op["id"], user_id))
     return ops
 
 
