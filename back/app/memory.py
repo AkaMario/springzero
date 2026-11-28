@@ -146,6 +146,57 @@ def remember(user_id: str, session_id: str, role: str, content: str) -> list[dic
     return ops
 
 
+# --- T-22 · recall ---------------------------------------------------------
+
+MAX_CHARS = 8000  # ~2.000 tokens a ~4 caracteres por token (plan D-4)
+
+# rank: coincidencia con la consulta (cualquier palabra, en español); solo decide qué entra si no cabe todo.
+_RECALL = """
+SELECT text, valid_from, valid_to,
+       ts_rank(search, replace(plainto_tsquery('spanish', %s)::text, '&', '|')::tsquery) AS rank
+FROM memories WHERE user_id = %s
+ORDER BY valid_from, id
+"""
+
+
+def _day(ts) -> str:
+    return ts.astimezone(TZ).date().isoformat()
+
+
+def _fit(rows: list[dict], budget: int) -> list[dict]:
+    """Los que caben en `budget` caracteres; si no caben todos, primero los más relevantes y recientes."""
+    if sum(len(r["line"]) for r in rows) <= budget:
+        return rows
+    keep, used = set(), 0
+    for i in sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"], -i)):
+        if used + len(rows[i]["line"]) <= budget:
+            keep.add(i)
+            used += len(rows[i]["line"])
+    return [r for i, r in enumerate(rows) if i in keep]  # conserva el orden cronológico
+
+
+def recall(user_id: str, query: str = "") -> str:
+    """Contexto del usuario: VIGENTE e HISTORIAL. No filtra por fechas de planes (RF-6.2)."""
+    with connection() as conn:
+        rows = conn.execute(_RECALL, (query, user_id)).fetchall()
+    vig, hist = [], []
+    for r in rows:
+        if r["valid_to"] is None:
+            r["line"] = f"- {r['text']} (desde {_day(r['valid_from'])})\n"
+            vig.append(r)
+        else:
+            r["line"] = f"- {r['text']} ({_day(r['valid_from'])} a {_day(r['valid_to'])})\n"
+            hist.append(r)
+    vig = _fit(vig, MAX_CHARS)  # los vigentes tienen prioridad sobre el historial
+    hist = _fit(hist, MAX_CHARS - sum(len(r["line"]) for r in vig))
+    out = ""
+    if vig:
+        out += "VIGENTE:\n" + "".join(r["line"] for r in vig)
+    if hist:
+        out += "HISTORIAL (ya no es cierto):\n" + "".join(r["line"] for r in hist)
+    return out.rstrip("\n")
+
+
 if __name__ == "__main__":
     # Validación (sin modelo)
     assert validate([{"op": "ADD", "text": "x"}], set()) == [{"op": "ADD", "text": "x", "keywords": "", "reason": ""}]

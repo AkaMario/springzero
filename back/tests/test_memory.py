@@ -56,6 +56,41 @@ def test_id_inexistente_no_cambia_nada(user, monkeypatch):
     assert rows(user) == before
 
 
+def test_recall_ejemplo_del_plan(user, monkeypatch):
+    fake_llm(monkeypatch, [{"op": "ADD", "text": "El usuario vive en Bogotá", "reason": "r"}])
+    memory.remember(user, "s1", "user", "Vivo en Bogotá")
+    fake_llm(monkeypatch, [{"op": "ADD", "text": "El presupuesto del proyecto Andina es de 10 millones",
+                            "reason": "r"}])
+    memory.remember(user, "s1", "user", "El presupuesto de Andina es de 10 millones")
+    bogota = rows(user)[0][0]["id"]
+    fake_llm(monkeypatch, [{"op": "REPLACE", "id": bogota, "text": "El usuario vive en Cartagena", "reason": "r"}])
+    memory.remember(user, "s2", "user", "Me mudé a Cartagena")
+
+    hoy = memory.datetime.now(memory.TZ).date().isoformat()
+    assert memory.recall(user) == (
+        "VIGENTE:\n"
+        f"- El presupuesto del proyecto Andina es de 10 millones (desde {hoy})\n"
+        f"- El usuario vive en Cartagena (desde {hoy})\n"
+        "HISTORIAL (ya no es cierto):\n"
+        f"- El usuario vive en Bogotá ({hoy} a {hoy})"
+    )
+    assert memory.recall(user + "-otro") == ""
+
+
+def test_recall_limita_y_prioriza_la_consulta(user):
+    with db.connection() as conn:
+        msg = conn.execute("INSERT INTO messages (user_id, session_id, role, content) VALUES (%s, 's', 'user', 'x') "
+                           "RETURNING id", (user,)).fetchone()["id"]
+        texts = [f"El usuario tiene la nota número {i} sobre asuntos varios" for i in range(400)]
+        texts.insert(3, "El usuario es alérgico al maní")
+        for t in texts:
+            conn.execute("INSERT INTO memories (user_id, text, reason, source_message_id) VALUES (%s, %s, 'r', %s)",
+                         (user, t, msg))
+    ctx = memory.recall(user, "¿Qué alergias tengo? soy alérgica")
+    assert len(ctx) <= memory.MAX_CHARS + 50
+    assert "alérgico al maní" in ctx
+
+
 def test_respuesta_del_agente_no_se_reconcilia(user, monkeypatch):
     monkeypatch.setattr(memory, "llm", lambda *a, **k: pytest.fail("no debe llamar al modelo"))
     assert memory.remember(user, "s1", "assistant", "Vives en Cartagena") == []
