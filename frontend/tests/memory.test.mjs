@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { isCurrent } from '../src/memory.ts'
 import { layoutMemories } from '../src/graphLayout.ts'
 import { demoService, createApiService, createHealthCheck } from '../src/services.ts'
+import { createFaceService } from '../src/faces.ts'
 
 const storage = new Map()
 const originalFetch = globalThis.fetch
@@ -141,4 +142,40 @@ test('health endpoint checks only the advertised FastAPI status', async () => {
   assert.equal(url, '/api/health')
   globalThis.fetch = async () => new Response(JSON.stringify({ status: 'degraded' }), { status: 200 })
   await assert.rejects(() => createHealthCheck('/api')(), /inesperada/)
+})
+
+test('face service sends the image and user as multipart to the backend', async () => {
+  const requests = []
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, init })
+    return new Response(JSON.stringify(url.endsWith('/recognize')
+      ? { people: [{ bbox: [1, 2, 3, 4], name: 'Ana', face_id: 'abc', similarity: 0.8 }, { bbox: [4, 3, 2, 1], name: null, face_id: null, similarity: null }] }
+      : { face_id: 'abc', name: 'Ana', bbox: [1, 2, 3, 4] }), { status: 200 })
+  }
+  const service = createFaceService('/api/')
+  const image = new File(['image'], 'foto.jpg', { type: 'image/jpeg' })
+  const signal = new AbortController().signal
+  const people = await service.recognize('usuario', image, signal)
+  assert.equal(people[0].name, 'Ana')
+  assert.equal(people[1].name, null)
+  assert.equal(requests[0].url, '/api/faces/recognize')
+  assert.equal(requests[0].init.body.get('user_id'), 'usuario')
+  assert.equal(requests[0].init.body.get('image'), image)
+  assert.equal(requests[0].init.signal, signal)
+  assert.equal(requests[0].init.headers, undefined)
+  assert.equal(await service.enroll('usuario', 'Ana', image, signal), 'Ana')
+  assert.equal(requests[1].url, '/api/faces')
+  assert.equal(requests[1].init.body.get('name'), 'Ana')
+})
+
+test('face service exposes backend errors and rejects malformed results', async () => {
+  const service = createFaceService('/api')
+  const image = new File(['image'], 'foto.jpg', { type: 'image/jpeg' })
+  const signal = new AbortController().signal
+  globalThis.fetch = async () => Response.json({ detail: 'La imagen no contiene una persona.' }, { status: 422 })
+  await assert.rejects(() => service.recognize('ana', image, signal), /422.*no contiene una persona/)
+  globalThis.fetch = async () => Response.json({ people: [{ name: 'Ana' }] })
+  await assert.rejects(() => service.recognize('ana', image, signal), /contrato/)
+  globalThis.fetch = async () => Response.json({ name: 'Ana' })
+  await assert.rejects(() => service.enroll('ana', 'Ana', image, signal), /contrato/)
 })
