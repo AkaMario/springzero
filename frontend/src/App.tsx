@@ -4,6 +4,7 @@ import { isCurrent } from './memory'
 import type { ChatResponse, Memory } from './memory'
 import { MemoryGraph } from './MemoryGraph.tsx'
 import { MessageContent } from './MessageContent'
+import { FaceAttachment } from './FaceAttachment'
 import { checkHealth, isDemo, memoryService } from './services'
 import './App.css'
 import './visual.css'
@@ -11,7 +12,7 @@ import './Chat.css'
 
 type Page = 'conversacion' | 'memoria' | 'agentes'
 type Tab = 'vigentes' | 'historial'
-type IconName = 'chat' | 'memory' | 'connect' | 'arrow' | 'plus' | 'history' | 'spark' | 'shield' | 'close' | 'reset' | 'external'
+type IconName = 'chat' | 'memory' | 'connect' | 'arrow' | 'plus' | 'history' | 'spark' | 'shield' | 'close' | 'reset' | 'external' | 'camera'
 type Turn = { id: string; question: string; answer: ChatResponse | null; error: string | null }
 
 const icons: Record<IconName, ReactNode> = {
@@ -26,6 +27,7 @@ const icons: Record<IconName, ReactNode> = {
   close: <path d="M6 6l12 12M18 6 6 18"/>,
   reset: <><path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/></>,
   external: <><path d="M13 5h6v6M19 5l-9 9"/><path d="M19 14v5H5V5h5"/></>,
+  camera: <><path d="M4 7h3l2-3h6l2 3h3v12H4V7Z"/><circle cx="12" cy="13" r="3"/></>,
 }
 
 function Icon({ name, size = 19 }: { name: IconName; size?: number }) {
@@ -63,6 +65,7 @@ function App() {
   const [resetting, setResetting] = useState(false)
   const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
+  const [faceOpen, setFaceOpen] = useState(false)
   const sessionId = useRef(crypto.randomUUID())
   const generation = useRef(0)
   const chatBody = useRef<HTMLDivElement>(null)
@@ -72,6 +75,10 @@ function App() {
     const body = chatBody.current
     if (body && followChat.current) body.scrollTop = body.scrollHeight
   }, [turns])
+
+  useEffect(() => {
+    if (page !== 'conversacion') setFaceOpen(false)
+  }, [page])
 
   useEffect(() => {
     if (!checkHealth) return
@@ -133,6 +140,7 @@ function App() {
     setBusy(false)
     setActionError('')
     setNotice('')
+    setFaceOpen(false)
   }
 
   function changeUser(event: FormEvent) {
@@ -160,6 +168,7 @@ function App() {
     setLastUpdated(null)
     setNotice('')
     setActionError('')
+    setFaceOpen(false)
   }
 
   async function send(event: FormEvent) {
@@ -192,7 +201,7 @@ function App() {
 
   async function resetMemory() {
     if (busy || resetting) return
-    if (!window.confirm(`¿Reiniciar la memoria de "${userId}"? Se eliminarán permanentemente recuerdos, historial y conversaciones de este usuario.`)) return
+    if (!window.confirm(`¿Reiniciar la memoria de "${userId}"? Se eliminarán permanentemente recuerdos, historial y conversaciones. Si el reconocimiento facial está activo, también se eliminarán sus rostros registrados.`)) return
     setActionError('')
     setResetting(true)
     try {
@@ -201,6 +210,7 @@ function App() {
       sessionId.current = crypto.randomUUID()
       setTurns([])
       setHasConversation(false)
+      setFaceOpen(false)
       followChat.current = true
       setDraft('')
       setMemories([])
@@ -246,7 +256,8 @@ function App() {
                     <div className="chat-answer"><span className="answer-avatar" aria-hidden="true">✳</span><div className="answer-content"><strong>Sprint Zero</strong>{turn.answer ? <><MessageContent text={turn.answer.response}/>{turn.answer.warnings.map((warning, index) => <p className="chat-warning" key={index}>{warning}</p>)}</> : turn.error ? <p className="chat-error" role="alert">No se pudo obtener la respuesta: {turn.error}</p> : <div className="chat-pending" role="status"><span className="typing-dots" aria-hidden="true"><i/><i/><i/></span><span>Preparando respuesta…</span></div>}</div></div>
                   </div>)}</div>}
                 </div>
-                <form className="chat-composer" onSubmit={(event) => void send(event)}><label htmlFor="message">Tu mensaje</label><div className="chat-input-row"><textarea id="message" rows={2} placeholder="Escribe un mensaje..." value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} maxLength={4000} disabled={resetting}/><button className="send-button" type="submit" disabled={!draft.trim() || busy || resetting} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button></div><div className="chat-composer-footer"><span>{busy ? 'Esperando respuesta del agente' : 'Enter para enviar · Shift + Enter para una nueva línea'}</span><span>{draft.length} / 4000</span></div></form>
+                {faceOpen && <FaceAttachment userId={userId} onClose={() => setFaceOpen(false)}/>}
+                <form className="chat-composer" onSubmit={(event) => void send(event)}><label htmlFor="message">Tu mensaje</label><div className="chat-input-row"><textarea id="message" rows={2} placeholder="Escribe un mensaje..." value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} maxLength={4000} disabled={resetting}/><button className="send-button" type="submit" disabled={!draft.trim() || busy || resetting} aria-label="Enviar mensaje"><Icon name="arrow" size={20}/></button></div><button className="face-trigger" type="button" onClick={() => setFaceOpen((open) => !open)} disabled={resetting} aria-expanded={faceOpen}><Icon name="camera" size={17}/> Buscar persona por foto</button><div className="chat-composer-footer"><span>{busy ? 'Esperando respuesta del agente' : 'Enter para enviar · Shift + Enter para una nueva línea'}</span><span>{draft.length} / 4000</span></div></form>
               </>}
             </section>
             <MemoryPanel memories={memories} current={current} history={history} loading={loading} error={memoryError} lastUpdated={lastUpdated} tab={tab} onTab={setTab} selectedId={selectedId} onSelect={setSelectedId} onOpen={() => setPage('memoria')}/>

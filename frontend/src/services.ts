@@ -102,7 +102,7 @@ export function createApiService(baseUrl: string): MemoryService {
   }
 }
 
-const configuredUrl = import.meta.env?.VITE_API_BASE_URL?.trim()
+export const configuredUrl = import.meta.env?.VITE_API_BASE_URL?.trim()
 export const isDemo = !configuredUrl
 export const memoryService = configuredUrl ? createApiService(configuredUrl) : demoService
 

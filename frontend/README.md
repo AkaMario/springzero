@@ -50,4 +50,15 @@ Los IDs PostgreSQL son `BIGINT`: el backend debe serializarlos como cadenas deci
 
 El panel consulta cada dos segundos y muestra errores sin atribuirlos a una respuesta exitosa. Crear una conversación genera una sesión; nueva conversación genera otra y conserva la memoria. Los mensajes visibles solo se mantienen en la página actual, no hay una lista de chats persistidos. El reinicio solicita confirmación y solo limpia la vista tras recibir éxito. Al cambiar de usuario se descartan resultados de solicitudes anteriores.
 
-Telegram, reconocimiento facial, caducidad y edición manual no forman parte del MVP descrito en la especificación actual. MCP es una integración del backend; la sección de agentes es informativa y no afirma que esté conectado.
+## Personas por foto
+
+En una conversación, **Buscar persona por foto** permite tomar una foto con la cámara o seleccionar un JPEG, PNG o WebP. La cámara requiere permiso y HTTPS o localhost; se apaga al cerrar el panel, cambiar de usuario o salir de la conversación. La imagen se envía solo al confirmar el consentimiento y pulsar la acción; no se adjunta al mensaje de chat ni se comparte automáticamente con el agente.
+
+El frontend sigue el contrato de rostros actualmente disponible en la rama `backend`, todavía no integrada en `develop`:
+
+- `POST /faces/recognize`: formulario multipart con `user_id` e `image`; responde `{people: [{bbox, name, face_id, similarity}]}`. El backend indica que no guarda la foto de búsqueda; una persona desconocida tiene `name: null`.
+- `POST /faces`: formulario multipart con `user_id`, `name` e `image`; registra una sola cara y guarda la foto y los datos faciales en el backend. El servicio requiere `FACES_ENABLED` y sus modelos y dependencias configurados. El reinicio de memoria también elimina los rostros cuando la función está habilitada.
+
+El modo demo no procesa imágenes. Las coincidencias no son verificaciones de identidad y pueden fallar. Como el identificador de usuario no autentica a nadie, usa solo imágenes de prueba consentidas y no subas datos biométricos reales o sensibles. Los errores del backend se muestran sin inventar resultados.
+
+Telegram, caducidad y edición manual no forman parte del MVP descrito en la especificación actual. MCP es una integración del backend; la sección de agentes es informativa y no afirma que esté conectado.
