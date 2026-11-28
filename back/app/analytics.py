@@ -52,7 +52,8 @@ LIMIT 500
 """
 
 
-def _query(sql: str) -> list[dict[str, Any]]:
+def query(sql: str, params: list[Any] | None = None) -> list[dict[str, Any]]:
+    """Ejecuta SQL en Trino. Los parámetros van con `?` (nunca concatenados)."""
     s = get_settings()
     conn = trino.dbapi.connect(
         host=s.trino_host, port=s.trino_port, user=s.trino_user,
@@ -60,7 +61,7 @@ def _query(sql: str) -> list[dict[str, Any]]:
     )
     try:
         cur = conn.cursor()
-        cur.execute(sql)
+        cur.execute(sql, params) if params else cur.execute(sql)
         rows = cur.fetchall()
         cols = [d[0] for d in cur.description or []]
         return [dict(zip(cols, r, strict=True)) for r in rows]
@@ -69,18 +70,18 @@ def _query(sql: str) -> list[dict[str, Any]]:
 
 
 def current_metrics() -> dict[str, Any]:
-    return _query(_CURRENT_SQL)[0]
+    return query(_CURRENT_SQL)[0]
 
 
 def snapshot() -> dict[str, Any]:
     for ddl in _LAKE_DDL:
-        _query(ddl)
-    _query(_SNAPSHOT_SQL)
+        query(ddl)
+    query(_SNAPSHOT_SQL)
     return current_metrics()
 
 
 def history() -> list[dict[str, Any]]:
-    return _query(_HISTORY_SQL)
+    return query(_HISTORY_SQL)
 
 
 def _require_admin(token: str | None) -> None:

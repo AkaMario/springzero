@@ -16,6 +16,11 @@ dependencies = [
     "trino>=0.330",
     # Agentes externos
     "mcp>=1.2",
+    # Rostros: detección (YuNet) y reconocimiento (SFace) locales, fotos en MinIO
+    "opencv-python-headless>=4.10",
+    "numpy>=2.1",
+    "minio>=7.2",
+    "python-multipart>=0.0.18",
 ]
 
 [dependency-groups]

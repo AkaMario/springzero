@@ -80,23 +80,32 @@ def ping() -> bool:
 
 # ---------- Panel (T-12) ----------
 
+# Vigentes e historial con límites independientes: que crezcan los vigentes nunca
+# oculta el historial (RF-10.2). Cada rama usa su índice (memories_vigentes / memories_user).
 _LIST_SQL = """
+WITH sel AS (
+  (SELECT * FROM memories WHERE user_id = %(u)s AND valid_to IS NULL
+   ORDER BY valid_from DESC, id DESC LIMIT %(n)s)
+  UNION ALL
+  (SELECT * FROM memories WHERE user_id = %(u)s AND valid_to IS NOT NULL
+   ORDER BY valid_from DESC, id DESC LIMIT %(n)s)
+)
 SELECT m.id, m.text, m.reason, m.valid_from, m.valid_to, m.close_reason, m.superseded_by,
        s.content AS source_content, s.created_at AS source_created_at,
        c.content AS closed_content, c.created_at AS closed_created_at
-FROM memories m
+FROM sel m
 JOIN messages s      ON s.id = m.source_message_id
 LEFT JOIN messages c ON c.id = m.closed_by_message_id
-WHERE m.user_id = %s
 ORDER BY (m.valid_to IS NULL) DESC, m.valid_from DESC, m.id DESC
-LIMIT %s
 """
 
+LIST_LIMIT_PER_SECTION = 5000  # muy por encima de RNF-7 (200 vigentes por usuario)
 
-def list_memories(user_id: str, limit: int = 1000) -> list[dict[str, Any]]:
+
+def list_memories(user_id: str, limit: int = LIST_LIMIT_PER_SECTION) -> list[dict[str, Any]]:
     """Recuerdos vigentes e historial de un usuario, con la forma `Memory` del contrato."""
     with connection() as conn:
-        rows = conn.execute(_LIST_SQL, (user_id, limit)).fetchall()
+        rows = conn.execute(_LIST_SQL, {"u": user_id, "n": limit}).fetchall()
     return [
         {
             "id": r["id"],

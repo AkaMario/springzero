@@ -15,3 +15,5 @@ Dockerfile
 .dockerignore
 tests/
 .python-version
+models/
+scripts/

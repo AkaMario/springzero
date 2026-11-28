@@ -5,8 +5,12 @@ Contrato que se espera del núcleo (plan §2):
                    recall(user_id, query="") -> str                             # contexto VIGENTE/HISTORIAL
     app/agent.py   chat(user_id, session_id, message, use_memory=True) -> str   # avisos RF-13 dentro del texto
 
-Mientras esos módulos no existan, se devuelven respuestas fijas (T-11) para que
-el front pueda trabajar. En cuanto existen, se usan sin tocar la API (T-13).
+Mientras esos módulos no existan:
+- `chat` devuelve una respuesta de ejemplo, marcada como tal (T-11), para el front.
+- `recall` lee la memoria real de Postgres (vigentes + historial). Nunca datos
+  inventados: un agente externo podría tomarlos como ciertos.
+- `remember` lanza `CoreUnavailable`: sin reconciliador no se puede guardar bien.
+En cuanto existen, se usan sin tocar la API (T-13).
 """
 
 import importlib
@@ -14,7 +18,13 @@ import logging
 from types import ModuleType
 from typing import Any
 
+from app import db
+
 log = logging.getLogger(__name__)
+
+
+class CoreUnavailable(RuntimeError):
+    """El núcleo de memoria (Back A) todavía no está disponible."""
 
 
 def _load(name: str) -> ModuleType | None:
@@ -38,15 +48,6 @@ def core_ready() -> bool:
     return _memory() is not None and _agent() is not None
 
 
-_STUB_CONTEXT = (
-    "VIGENTE:\n"
-    "- El presupuesto del proyecto Andina es de 10 millones (desde 2026-11-20)\n"
-    "- El usuario vive en Cartagena (desde 2026-11-28)\n"
-    "HISTORIAL (ya no es cierto):\n"
-    "- El usuario vive en Bogotá (2026-11-20 a 2026-11-28)"
-)
-
-
 def chat(user_id: str, session_id: str, message: str, use_memory: bool) -> str:
     agent = _agent()
     if agent is None:
@@ -61,12 +62,29 @@ def chat(user_id: str, session_id: str, message: str, use_memory: bool) -> str:
 def remember(user_id: str, session_id: str, content: str) -> list[dict[str, Any]]:
     memory = _memory()
     if memory is None:
-        return [{"op": "ADD", "text": content, "reason": "[ejemplo] Información durable nueva"}]
+        raise CoreUnavailable("El reconciliador aún no está disponible.")
     return memory.remember(user_id, session_id, "user", content)
 
 
 def recall(user_id: str, query: str = "") -> str:
     memory = _memory()
     if memory is None:
-        return _STUB_CONTEXT
+        return _context_from_db(user_id)
     return memory.recall(user_id, query)
+
+
+def _context_from_db(user_id: str) -> str:
+    """Contexto con el formato del plan §3, leído directamente de la base."""
+    rows = db.list_memories(user_id)
+    current = [f"- {m['text']} (desde {m['valid_from']:%Y-%m-%d})" for m in rows if m["valid_to"] is None]
+    past = [
+        f"- {m['text']} ({m['valid_from']:%Y-%m-%d} a {m['valid_to']:%Y-%m-%d})"
+        for m in rows
+        if m["valid_to"] is not None
+    ]
+    parts = []
+    if current:
+        parts += ["VIGENTE:", *current]
+    if past:
+        parts += ["HISTORIAL (ya no es cierto):", *past]
+    return "\n".join(parts)

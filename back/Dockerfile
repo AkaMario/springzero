@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Backend de SpringZero: FastAPI + Postgres + Gemini (API OpenAI) + Trino + MCP.
+# Backend de SpringZero: FastAPI + Postgres + Gemini (API OpenAI) + Trino + MinIO + MCP + rostros (OpenCV).
 # Build rápido: caché de uv entre builds y capa de dependencias separada del
 # código. Runtime mínimo: solo el venv y el código, sin uv ni compiladores.
 
@@ -31,6 +31,11 @@ RUN groupadd --system app && useradd --system --gid app --no-create-home app
 
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.venv /app/.venv
+# Modelos de rostros (OpenCV Zoo), verificados por checksum: YuNet (MIT) y SFace (Apache-2.0)
+ADD --chown=app:app --checksum=sha256:8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4 \
+    https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx ./models/
+ADD --chown=app:app --checksum=sha256:0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79 \
+    https://huggingface.co/opencv/face_recognition_sface/resolve/main/face_recognition_sface_2021dec.onnx ./models/
 COPY --chown=app:app sql ./sql
 COPY --chown=app:app app ./app
 
