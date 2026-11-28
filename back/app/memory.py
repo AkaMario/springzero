@@ -10,8 +10,8 @@ from openai import OpenAI
 from app.config import get_settings
 from app.db import connection
 
-# minimal: ~1 s por llamada. gemini-3.8-flash no admite minimal; con él usar low.
-THINKING = os.environ.get("GOOGLE_THINKING") or "minimal"
+# reasoning_effort. Gemini 3.5: minimal (~1 s). Groq gpt-oss: low. Vacío = no se envía (Llama no lo admite).
+THINKING = os.environ.get("GOOGLE_THINKING", "minimal")
 # ponytail: zona fija de Colombia (sin horario de verano); parametrizar si hay usuarios en otra zona
 TZ = timezone(timedelta(hours=-5))
 DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
@@ -31,7 +31,7 @@ def llm(system: str, prompt: str, json_out: bool = False) -> str:
         model=get_settings().google_model,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         temperature=0,
-        reasoning_effort=THINKING,
+        **({"reasoning_effort": THINKING} if THINKING else {}),
         response_format={"type": "json_object"} if json_out else {"type": "text"},
     )
     return r.choices[0].message.content
@@ -221,9 +221,7 @@ if __name__ == "__main__":
          "El presupuesto subió a 12 millones", ["REPLACE"]),
     ]
     fallos = 0
-    import time
     for current, msg, esperado in casos:
-        time.sleep(13)  # ponytail: cuota gratuita de 5 peticiones/min; quitar con clave de pago
         ops = reconcile(hoy, current, msg)
         ok = [o["op"] for o in ops] == esperado
         fallos += not ok
