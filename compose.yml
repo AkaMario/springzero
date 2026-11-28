@@ -1,0 +1,128 @@
+name: springzero
+
+# Uso:
+#   docker compose up -d                 -> infraestructura (Postgres + MinIO + Trino)
+#   docker compose --profile app up -d   -> infraestructura + backend Python
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-springzero}
+      POSTGRES_USER: ${POSTGRES_USER:-springzero}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Postgres 18 guarda los datos en /var/lib/postgresql/18/docker
+      - pgdata:/var/lib/postgresql
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+      start_interval: 1s
+
+  minio:
+    image: quay.io/minio/aistor/minio:RELEASE.2026-09-19T17-05-25Z
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001", "--license", "/run/secrets/minio_license"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-springzero}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Define MINIO_ROOT_PASSWORD en .env}
+    secrets:
+      - minio_license
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+      start_interval: 1s
+
+  # Tarea única: crea los buckets (app + lakehouse de Iceberg) y termina.
+  minio-init:
+    image: quay.io/minio/aistor/minio:RELEASE.2026-09-19T17-05-25Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-springzero}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET:-springzero}
+      MINIO_WAREHOUSE_BUCKET: ${MINIO_WAREHOUSE_BUCKET:-lakehouse}
+    entrypoint: ["sh", "-c"]
+    command:
+      - >
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc mb --ignore-existing "local/$$MINIO_BUCKET" "local/$$MINIO_WAREHOUSE_BUCKET"
+    restart: "no"
+
+  # Motor SQL: consulta la memoria (catálogo postgres) y tablas Iceberg en MinIO.
+  trino:
+    image: trinodb/trino:484
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-springzero}
+      POSTGRES_USER: ${POSTGRES_USER:-springzero}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-springzero}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_WAREHOUSE_BUCKET: ${MINIO_WAREHOUSE_BUCKET:-lakehouse}
+    ports:
+      - "${TRINO_PORT:-8080}:8080"
+    volumes:
+      - ./infra/trino/catalog:/etc/trino/catalog:ro
+      - ./infra/trino/config.properties:/etc/trino/config.properties:ro
+      - ./infra/trino/jvm.config:/etc/trino/jvm.config:ro
+    mem_limit: 3g
+    # La imagen trae su propio HEALTHCHECK (/usr/lib/trino/bin/health-check).
+
+  app:
+    profiles: ["app"]
+    build:
+      context: ./back
+      dockerfile: Dockerfile
+    image: springzero/back:dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      trino:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-springzero}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-springzero}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-springzero}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET:-springzero}
+      TRINO_HOST: trino
+      TRINO_PORT: 8080
+      TRINO_USER: springzero
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      GOOGLE_MODEL: ${GOOGLE_MODEL:-}
+    ports:
+      - "${APP_PORT:-8000}:8000"
+
+secrets:
+  minio_license:
+    file: ./infra/minio/minio.license
+
+volumes:
+  pgdata:
+  miniodata:
